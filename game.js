@@ -6,13 +6,18 @@
 
   const WIDTH = 960;
   const HEIGHT = 540;
-  const MAP_TOP = 56;
-  const MAP_BOTTOM = 456;
-  const MAP_LEFT = 16;
-  const MAP_RIGHT = 944;
-
   const DATA = window.RESCUE_DATA;
   const LEVELS = DATA.levels;
+  const LAYOUT = DATA.layout;
+  const SITES = DATA.sites;
+  const CITY = DATA.city;
+  const MAP_TOP = LAYOUT.mapTop;
+  const MAP_BOTTOM = LAYOUT.mapBottom;
+  const MAP_LEFT = LAYOUT.mapLeft;
+  const MAP_RIGHT = LAYOUT.mapRight;
+  const PANEL_X = LAYOUT.panelX;
+  const PANEL_W = LAYOUT.panelWidth;
+  const HUD_H = LAYOUT.topHudHeight;
 
   // --- Minimal Web Audio Synth (no external assets) ---
   const AudioFX = {
@@ -453,71 +458,244 @@
     drawTeams();
     drawParticlesAndPopups();
     drawTopHUD(stateManager.current === "playing");
-    drawBottomTeamBar(stateManager.current === "playing");
+    drawCommandPanel(stateManager.current === "playing");
     ctx.restore();
   }
 
   function drawMap() {
     const lvl = LEVELS[currentLevelIndex];
 
-    ctx.fillStyle = "#0b1c36";
+    // Grass / city base inside playable map area
+    ctx.fillStyle = "#0e223d";
     ctx.fillRect(MAP_LEFT, MAP_TOP, MAP_RIGHT - MAP_LEFT, MAP_BOTTOM - MAP_TOP);
 
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.07)";
+    // Subtle city ground grid
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.05)";
     ctx.lineWidth = 1;
-    for (let x = MAP_LEFT; x <= MAP_RIGHT; x += 40) {
+    for (let x = MAP_LEFT; x <= MAP_RIGHT; x += 32) {
       ctx.beginPath();
       ctx.moveTo(x, MAP_TOP);
       ctx.lineTo(x, MAP_BOTTOM);
       ctx.stroke();
     }
-    for (let y = MAP_TOP; y <= MAP_BOTTOM; y += 40) {
+    for (let y = MAP_TOP; y <= MAP_BOTTOM; y += 32) {
       ctx.beginPath();
       ctx.moveTo(MAP_LEFT, y);
       ctx.lineTo(MAP_RIGHT, y);
       ctx.stroke();
     }
 
-    for (const z of lvl.zones) {
-      if (z.type === "water") {
-        ctx.fillStyle = "#061326";
-        ctx.fillRect(z.x, z.y, z.w, z.h);
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
-        ctx.strokeRect(z.x, z.y, z.w, z.h);
-      } else if (z.type === "bridge") {
-        ctx.fillStyle = "#203758";
-        ctx.fillRect(z.x, z.y, z.w, z.h);
-        ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
-        ctx.strokeRect(z.x, z.y, z.w, z.h);
-      } else if (z.type === "block") {
-        ctx.fillStyle = "#112747";
-        drawRoundedRect(z.x, z.y, z.w, z.h, 8);
-        ctx.fill();
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.16)";
-        ctx.stroke();
+    // 1. Roads (asphalt)
+    ctx.fillStyle = "#1c2838";
+    for (const r of CITY.roadsV) {
+      ctx.fillRect(r.x, MAP_TOP, r.w, MAP_BOTTOM - MAP_TOP);
+    }
+    for (const r of CITY.roadsH) {
+      ctx.fillRect(MAP_LEFT, r.y, MAP_RIGHT - MAP_LEFT, r.h);
+    }
+
+    // Road curb highlights
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
+    ctx.lineWidth = 1;
+    for (const r of CITY.roadsV) {
+      ctx.beginPath();
+      ctx.moveTo(r.x, MAP_TOP);
+      ctx.lineTo(r.x, MAP_BOTTOM);
+      ctx.moveTo(r.x + r.w, MAP_TOP);
+      ctx.lineTo(r.x + r.w, MAP_BOTTOM);
+      ctx.stroke();
+    }
+    for (const r of CITY.roadsH) {
+      ctx.beginPath();
+      ctx.moveTo(MAP_LEFT, r.y);
+      ctx.lineTo(MAP_RIGHT, r.y);
+      ctx.moveTo(MAP_LEFT, r.y + r.h);
+      ctx.lineTo(MAP_RIGHT, r.y + r.h);
+      ctx.stroke();
+    }
+
+    // Dashed yellow centerlines
+    ctx.save();
+    ctx.strokeStyle = "rgba(250, 204, 21, 0.45)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([8, 8]);
+    for (const r of CITY.roadsV) {
+      ctx.beginPath();
+      ctx.moveTo(r.x + r.w / 2, MAP_TOP);
+      ctx.lineTo(r.x + r.w / 2, MAP_BOTTOM);
+      ctx.stroke();
+    }
+    for (const r of CITY.roadsH) {
+      ctx.beginPath();
+      ctx.moveTo(MAP_LEFT, r.y + r.h / 2);
+      ctx.lineTo(MAP_RIGHT, r.y + r.h / 2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Intersection patches (clean crossing look)
+    ctx.fillStyle = "#223044";
+    for (const rv of CITY.roadsV) {
+      for (const rh of CITY.roadsH) {
+        ctx.fillRect(rv.x + 1, rh.y + 1, rv.w - 2, rh.h - 2);
       }
     }
 
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(MAP_LEFT, MAP_TOP, MAP_RIGHT - MAP_LEFT, MAP_BOTTOM - MAP_TOP);
-
-    const hq = lvl.hq;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(hq.x, hq.y, 34, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(56, 189, 248, 0.1)";
+    // 2. City Park (Oakwood Park)
+    const park = CITY.park;
+    ctx.fillStyle = "#164e36";
+    drawRoundedRect(park.x, park.y, park.w, park.h, 8);
     ctx.fill();
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+    ctx.strokeStyle = "rgba(74, 222, 128, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Park walking paths
+    ctx.strokeStyle = "#b8a88a";
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(park.x + 8, park.y + park.h / 2);
+    ctx.lineTo(park.x + park.w - 8, park.y + park.h / 2);
+    ctx.moveTo(park.x + park.w / 2, park.y + 8);
+    ctx.lineTo(park.x + park.w / 2, park.y + park.h - 8);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Small park pond
+    ctx.fillStyle = "#1d4ed8";
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    ctx.ellipse(park.x + 44, park.y + 34, 22, 14, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Park trees (top-down canopies)
+    const trees = [
+      [park.x + 18, park.y + 20, 8],
+      [park.x + 138, park.y + 24, 10],
+      [park.x + 116, park.y + 18, 7],
+      [park.x + 26, park.y + 82, 9],
+      [park.x + 56, park.y + 84, 7],
+      [park.x + 130, park.y + 78, 10],
+      [park.x + 104, park.y + 84, 6]
+    ];
+    for (const [tx, ty, tr] of trees) {
+      ctx.fillStyle = "#15803d";
+      ctx.beginPath();
+      ctx.arc(tx, ty, tr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#22c55e";
+      ctx.beginPath();
+      ctx.arc(tx - 2, ty - 2, tr * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = "rgba(187, 247, 208, 0.8)";
+    ctx.font = "bold 9px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(park.label, park.x + park.w / 2, park.y + park.h - 8);
+
+    // 3. Building Blocks (top-down rooftops with skylight details)
+    for (const b of CITY.blocks) {
+      // Sidewalk rim
+      ctx.fillStyle = "#1e2e45";
+      drawRoundedRect(b.x, b.y, b.w, b.h, 6);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.18)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Inner building footprint
+      const pad = 7;
+      const bw = b.w - pad * 2;
+      const bh = b.h - pad * 2;
+      ctx.fillStyle = "#132946";
+      drawRoundedRect(b.x + pad, b.y + pad, bw, bh, 4);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.18)";
+      ctx.stroke();
+
+      // Subtle rooftop sub-sections
+      if (bw > 70) {
+        const halfW = (bw - 10) / 2;
+        ctx.fillStyle = "#183358";
+        ctx.fillRect(b.x + pad + 4, b.y + pad + 5, halfW, bh - 10);
+        ctx.fillRect(b.x + pad + halfW + 6, b.y + pad + 5, halfW, bh - 10);
+      } else {
+        ctx.fillStyle = "#183358";
+        ctx.fillRect(b.x + pad + 5, b.y + pad + 6, bw - 10, bh - 12);
+      }
+    }
+
+    // 4. Eight fixed emergency site markers (always subtly visible)
+    for (const site of SITES) {
+      const isActive = emergencies.some((e) => e.siteId === site.id);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(site.x, site.y, 13, 0, Math.PI * 2);
+      ctx.fillStyle = isActive ? "rgba(255,255,255,0.03)" : "rgba(15, 23, 42, 0.65)";
+      ctx.fill();
+      ctx.strokeStyle = isActive ? "rgba(255,255,255,0.05)" : "rgba(148, 163, 184, 0.35)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (!isActive) {
+        ctx.fillStyle = "rgba(203, 213, 225, 0.55)";
+        ctx.font = "bold 9px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`S${site.id}`, site.x, site.y + 3);
+      }
+      ctx.restore();
+    }
+
+    // 5. Headquarters Compound (clearly labelled at bottom left)
+    const hq = lvl.hq;
+    const padX = 28;
+    const padY = 404;
+    const padW = 148;
+    const padH = 108;
+
+    ctx.save();
+    ctx.fillStyle = "#0b2545";
+    drawRoundedRect(padX, padY, padW, padH, 8);
+    ctx.fill();
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Helipad / dispatch circle
+    ctx.beginPath();
+    ctx.arc(hq.x, hq.y, 28, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(56, 189, 248, 0.14)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.7)";
     ctx.setLineDash([5, 4]);
+    ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = "#7dd3fc";
-    ctx.font = "bold 10px Segoe UI, sans-serif";
+    ctx.fillStyle = "rgba(125, 211, 252, 0.45)";
+    ctx.font = "bold 20px Segoe UI, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("COMMAND HQ", hq.x, hq.y + 46);
+    ctx.fillText("H", hq.x, hq.y + 7);
+
+    // Label banner
+    ctx.fillStyle = "#0284c7";
+    drawRoundedRect(padX + 12, padY + padH - 22, padW - 24, 16, 4);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 10px Segoe UI, sans-serif";
+    ctx.fillText("HEADQUARTERS", padX + padW / 2, padY + padH - 10);
     ctx.restore();
+
+    // Outer map border
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.3)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(MAP_LEFT, MAP_TOP, MAP_RIGHT - MAP_LEFT, MAP_BOTTOM - MAP_TOP);
   }
 
   function drawDispatchLines() {
@@ -709,54 +887,55 @@
   function drawTopHUD(interactive) {
     const lvl = LEVELS[currentLevelIndex];
     ctx.fillStyle = "#071326";
-    ctx.fillRect(0, 0, WIDTH, 48);
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.2)";
+    ctx.fillRect(0, 0, WIDTH, HUD_H);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(0, 48);
-    ctx.lineTo(WIDTH, 48);
+    ctx.moveTo(0, HUD_H);
+    ctx.lineTo(WIDTH, HUD_H);
     ctx.stroke();
 
     ctx.fillStyle = "#38bdf8";
-    ctx.font = "bold 12px Segoe UI, sans-serif";
+    ctx.font = "bold 11px Segoe UI, sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText(`LEVEL ${lvl.id}/5`, 18, 20);
+    ctx.fillText(`LEVEL ${lvl.id}/5`, 16, 20);
 
     ctx.fillStyle = "#f1f5f9";
     ctx.font = "bold 14px Segoe UI, sans-serif";
-    ctx.fillText(lvl.name, 18, 38);
+    ctx.fillText(lvl.name, 16, 39);
 
     const stabRatio = clamp(stability / maxStability, 0, 1);
     ctx.fillStyle = "#94a3b8";
     ctx.font = "bold 11px Segoe UI, sans-serif";
-    ctx.fillText(`CITY STABILITY: ${Math.round(stability)}%`, 285, 19);
+    ctx.fillText(`CITY STABILITY: ${Math.round(stability)}%`, 285, 20);
     ctx.fillStyle = "#1e293b";
-    drawRoundedRect(285, 25, 190, 12, 4);
+    drawRoundedRect(285, 27, 190, 12, 4);
     ctx.fill();
     ctx.fillStyle = stabRatio > 0.5 ? "#4ade80" : stabRatio > 0.25 ? "#facc15" : "#ef4444";
     if (stabRatio > 0) {
-      drawRoundedRect(285, 25, 190 * stabRatio, 12, 4);
+      drawRoundedRect(285, 27, 190 * stabRatio, 12, 4);
       ctx.fill();
     }
 
     const remaining = pendingSpawns.length + emergencies.length;
     ctx.fillStyle = "#94a3b8";
     ctx.font = "bold 11px Segoe UI, sans-serif";
-    ctx.fillText("CALLS LEFT", 510, 19);
+    ctx.fillText("CALLS LEFT", 510, 20);
     ctx.fillStyle = "#f8fafc";
     ctx.font = "bold 15px Segoe UI, sans-serif";
-    ctx.fillText(`${remaining}`, 510, 38);
+    ctx.fillText(`${remaining}`, 510, 39);
 
     ctx.fillStyle = "#94a3b8";
     ctx.font = "bold 11px Segoe UI, sans-serif";
-    ctx.fillText("SCORE", 605, 19);
+    ctx.fillText("SCORE", 605, 20);
     ctx.fillStyle = "#38bdf8";
     ctx.font = "bold 15px Segoe UI, sans-serif";
-    ctx.fillText(`${totalScore}`, 605, 38);
+    ctx.fillText(`${totalScore}`, 605, 39);
 
     drawButton({
       id: "pauseBtn",
       x: 735,
-      y: 10,
+      y: 12,
       w: 66,
       h: 28,
       label: stateManager.current === "paused" ? "RESUME" : "PAUSE",
@@ -768,7 +947,7 @@
     drawButton({
       id: "muteBtn",
       x: 808,
-      y: 10,
+      y: 12,
       w: 64,
       h: 28,
       label: AudioFX.muted ? "UNMUTE" : "MUTE",
@@ -782,7 +961,7 @@
     drawButton({
       id: "restartBtn",
       x: 879,
-      y: 10,
+      y: 12,
       w: 65,
       h: 28,
       label: "RESTART",
@@ -793,41 +972,53 @@
     });
   }
 
-  function drawBottomTeamBar(interactive) {
+  function drawCommandPanel(interactive) {
+    // Reserved right-side command panel background
     ctx.fillStyle = "#071326";
-    ctx.fillRect(0, 464, WIDTH, 76);
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.2)";
+    ctx.fillRect(PANEL_X, HUD_H, PANEL_W, HEIGHT - HUD_H);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(0, 464);
-    ctx.lineTo(WIDTH, 464);
+    ctx.moveTo(PANEL_X, HUD_H);
+    ctx.lineTo(PANEL_X, HEIGHT);
     ctx.stroke();
 
-    const cardW = 195;
-    const gap = 12;
-    const startX = 18;
+    const innerX = PANEL_X + 12;
+    const innerW = PANEL_W - 24;
 
-    teams.forEach((team, idx) => {
-      const x = startX + idx * (cardW + gap);
-      const y = 472;
-      const h = 60;
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "bold 11px Segoe UI, sans-serif";
+    ctx.fillText("COMMAND PANEL", innerX, HUD_H + 22);
+
+    ctx.fillStyle = "#64748b";
+    ctx.font = "10px Segoe UI, sans-serif";
+    ctx.fillText("RESCUE TEAMS", innerX, HUD_H + 38);
+
+    // Team cards stacked vertically inside the right panel
+    let curY = HUD_H + 46;
+    teams.forEach((team) => {
+      const h = 54;
       const isSelected = team.id === selectedTeamId;
-      const hovered = interactive && pointer.inside && isPointInRect(pointer.x, pointer.y, { x, y, w: cardW, h });
+      const hovered =
+        interactive &&
+        pointer.inside &&
+        isPointInRect(pointer.x, pointer.y, { x: innerX, y: curY, w: innerW, h });
 
       ctx.fillStyle = isSelected ? "#16325c" : hovered ? "#13294d" : "#0e203d";
-      drawRoundedRect(x, y, cardW, h, 7);
+      drawRoundedRect(innerX, curY, innerW, h, 7);
       ctx.fill();
       ctx.lineWidth = isSelected ? 2 : hovered ? 1.5 : 1;
       ctx.strokeStyle = isSelected ? "#ffffff" : hovered ? "#7dd3fc" : "rgba(56, 189, 248, 0.25)";
       ctx.stroke();
 
       ctx.fillStyle = team.spec.color;
-      drawRoundedRect(x + 8, y + 10, 6, 40, 3);
+      drawRoundedRect(innerX + 8, curY + 9, 5, 36, 3);
       ctx.fill();
 
-      ctx.textAlign = "left";
       ctx.fillStyle = "#f8fafc";
-      ctx.font = "bold 13px Segoe UI, sans-serif";
-      ctx.fillText(`[${team.id}] ${team.callsign}`, x + 22, y + 25);
+      ctx.font = "bold 12px Segoe UI, sans-serif";
+      ctx.fillText(`[${team.id}] ${team.callsign}`, innerX + 20, curY + 23);
 
       const statusLabel =
         team.state === "idle" ? "READY" : team.state === "moving" ? "EN ROUTE" : "ON SITE";
@@ -835,29 +1026,103 @@
         team.state === "idle" ? "#4ade80" : team.state === "moving" ? "#facc15" : "#38bdf8";
 
       ctx.fillStyle = statusColor;
-      ctx.font = "bold 11px Segoe UI, sans-serif";
-      ctx.fillText(`${team.spec.short} • ${statusLabel}`, x + 22, y + 44);
+      ctx.font = "bold 10px Segoe UI, sans-serif";
+      ctx.fillText(`${team.spec.short} • ${statusLabel}`, innerX + 20, curY + 41);
 
       if (interactive) {
         activeButtons.push({
           id: `team-${team.id}`,
-          x,
-          y,
-          w: cardW,
+          x: innerX,
+          y: curY,
+          w: innerW,
           h,
           onClick: () => {
             selectedTeamId = team.id;
           }
         });
       }
+      curY += h + 8;
     });
 
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "11px Segoe UI, sans-serif";
-    ctx.fillText("Click emergency -> 1 Fire • 2 Medical • 3 Rescue", WIDTH - 18, 496);
+    // Selected emergency quick-dispatch box
+    const boxY = Math.max(curY + 8, 344);
+    const boxH = 114;
+    ctx.fillStyle = "#0b1c36";
+    drawRoundedRect(innerX, boxY, innerW, boxH, 7);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.2)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const selEm =
+      selectedEmergencyId !== null
+        ? emergencies.find((e) => e.id === selectedEmergencyId)
+        : null;
+
+    ctx.textAlign = "left";
+    if (selEm) {
+      ctx.fillStyle = selEm.meta.color;
+      ctx.font = "bold 11px Segoe UI, sans-serif";
+      ctx.fillText(selEm.meta.label.toUpperCase(), innerX + 10, boxY + 20);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "11px Segoe UI, sans-serif";
+      ctx.fillText(selEm.siteName || `Site ${selEm.siteId}`, innerX + 10, boxY + 37);
+      ctx.fillStyle = selEm.timeLeft < 8 ? "#f87171" : "#facc15";
+      ctx.font = "bold 11px Segoe UI, sans-serif";
+      ctx.fillText(`Time Left: ${Math.ceil(selEm.timeLeft)}s`, innerX + 10, boxY + 54);
+
+      const quickBtns = [
+        { key: "1", type: "fire", label: "1:FIRE" },
+        { key: "2", type: "medic", label: "2:MED" },
+        { key: "3", type: "heavy", label: "3:RES" }
+      ];
+      quickBtns.forEach((qb, i) => {
+        const bw = 56;
+        const bx = innerX + 10 + i * 62;
+        drawButton({
+          id: `dispatch-${qb.type}`,
+          x: bx,
+          y: boxY + 68,
+          w: bw,
+          h: 32,
+          label: qb.label,
+          variant: selEm.meta.bestTeam === qb.type ? "primary" : "secondary",
+          fontSize: 10,
+          radius: 5,
+          disabled: !interactive,
+          onClick: () => {
+            const matching = teams.filter((t) => t.type === qb.type);
+            const chosen = matching.find((t) => t.state === "idle") || matching[0];
+            if (chosen) {
+              selectedTeamId = chosen.id;
+              dispatchTeamToEmergency(chosen, selEm);
+              selectedEmergencyId = null;
+            }
+          }
+        });
+      });
+    } else {
+      ctx.fillStyle = "#7dd3fc";
+      ctx.font = "bold 11px Segoe UI, sans-serif";
+      ctx.fillText("DISPATCH ORDER", innerX + 10, boxY + 22);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px Segoe UI, sans-serif";
+      ctx.fillText("Click an emergency site", innerX + 10, boxY + 44);
+      ctx.fillText("on the map, then press:", innerX + 10, boxY + 60);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "bold 11px Segoe UI, sans-serif";
+      ctx.fillText("1 Fire  •  2 Med  •  3 Rescue", innerX + 10, boxY + 84);
+      ctx.fillStyle = "#64748b";
+      ctx.font = "10px Segoe UI, sans-serif";
+      ctx.fillText("8 fixed city sites active", innerX + 10, boxY + 102);
+    }
+
+    // Bottom shortcuts footer inside the command panel
+    ctx.textAlign = "left";
     ctx.fillStyle = "#64748b";
-    ctx.fillText("Save red short-timer calls first • P: Pause • R: Restart", WIDTH - 18, 516);
+    ctx.font = "10px Segoe UI, sans-serif";
+    ctx.fillText("Red short-timer calls first", innerX, HEIGHT - 34);
+    ctx.fillText("P: Pause  •  R: Restart  •  M: Mute", innerX, HEIGHT - 18);
   }
 
   function drawModalCard(title, subtitle, accent, stats, actionButtons) {
@@ -1166,13 +1431,16 @@
     const lvl = LEVELS[currentLevelIndex];
     levelTime += dt;
 
-    // Spawn scheduled emergencies
+    // Spawn scheduled emergencies at one of the 8 fixed city sites
     while (pendingSpawns.length > 0 && pendingSpawns[0].time <= levelTime) {
       const next = pendingSpawns.shift();
+      const site = SITES[next.siteIndex] || SITES[0];
       emergencies.push({
         id: next.id,
-        x: next.x,
-        y: next.y,
+        siteId: site.id,
+        siteName: site.name,
+        x: site.x,
+        y: site.y,
         type: next.type,
         meta: DATA.emergencyTypes[next.type],
         work: next.work,
@@ -1524,10 +1792,16 @@
 
     if (stateManager.current !== "playing") return;
 
-    // Right-click stages selected team at map point
+    // Right-click stages selected team at map point (strictly inside playable map)
     if (e.button === 2) {
       const sel = teams.find((t) => t.id === selectedTeamId);
-      if (sel && pt.y >= MAP_TOP && pt.y <= MAP_BOTTOM) {
+      if (
+        sel &&
+        pt.x >= MAP_LEFT &&
+        pt.x <= MAP_RIGHT &&
+        pt.y >= MAP_TOP &&
+        pt.y <= MAP_BOTTOM
+      ) {
         moveTeamToPoint(sel, pt.x, pt.y);
       }
       return;
