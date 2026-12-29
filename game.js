@@ -89,6 +89,7 @@
   let particles = [];
   let popups = [];
   let selectedTeamId = null;
+  let selectedEmergencyId = null;
   let hoveredEmergencyId = null;
   let shakeTimer = 0;
   let uiPulse = 0;
@@ -365,6 +366,7 @@
     });
 
     selectedTeamId = teams.length > 0 ? teams[0].id : null;
+    selectedEmergencyId = null;
     stateManager.setState("playing");
   }
 
@@ -575,7 +577,20 @@
   function drawEmergencies() {
     for (const em of emergencies) {
       const isHovered = em.id === hoveredEmergencyId;
+      const isSelected = em.id === selectedEmergencyId;
       const pulseR = 20 + Math.sin(em.pulse) * 4 + (em.critical ? 3 : 0);
+
+      if (isSelected) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(em.x, em.y, 26, 0, Math.PI * 2);
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
 
       ctx.save();
       ctx.beginPath();
@@ -588,11 +603,11 @@
 
       ctx.save();
       ctx.beginPath();
-      ctx.arc(em.x, em.y, isHovered ? 18 : 16, 0, Math.PI * 2);
+      ctx.arc(em.x, em.y, isSelected || isHovered ? 18 : 16, 0, Math.PI * 2);
       ctx.fillStyle = "#0e2240";
       ctx.fill();
-      ctx.lineWidth = isHovered ? 3 : 2;
-      ctx.strokeStyle = em.critical ? "#ffffff" : em.meta.color;
+      ctx.lineWidth = isSelected || isHovered ? 3 : 2;
+      ctx.strokeStyle = isSelected ? "#ffffff" : em.critical ? "#ef4444" : em.meta.color;
       ctx.stroke();
 
       ctx.fillStyle = em.meta.color;
@@ -600,7 +615,11 @@
       ctx.textAlign = "center";
       ctx.fillText(em.meta.short, em.x, em.y + 3.5);
 
-      if (em.critical) {
+      if (isSelected) {
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 9px Segoe UI, sans-serif";
+        ctx.fillText("1:FIRE 2:MED 3:RESCUE", em.x, em.y - 29);
+      } else if (em.critical) {
         ctx.fillStyle = "#ef4444";
         ctx.font = "bold 9px Segoe UI, sans-serif";
         ctx.fillText("CRITICAL", em.x, em.y - 23);
@@ -834,10 +853,11 @@
     });
 
     ctx.textAlign = "right";
-    ctx.fillStyle = "#64748b";
+    ctx.fillStyle = "#94a3b8";
     ctx.font = "11px Segoe UI, sans-serif";
-    ctx.fillText("Click unit (or 1-4) -> Click emergency to dispatch", WIDTH - 18, 496);
-    ctx.fillText("Right-click: stage / Space: pause / Tab: cycle idle", WIDTH - 18, 516);
+    ctx.fillText("Click emergency -> 1 Fire • 2 Medical • 3 Rescue", WIDTH - 18, 496);
+    ctx.fillStyle = "#64748b";
+    ctx.fillText("Save red short-timer calls first • P: Pause • R: Restart", WIDTH - 18, 516);
   }
 
   function drawModalCard(title, subtitle, accent, stats, actionButtons) {
@@ -911,57 +931,70 @@
     ctx.textAlign = "center";
     ctx.fillStyle = "#38bdf8";
     ctx.font = "bold 13px Segoe UI, sans-serif";
-    ctx.fillText("TACTICAL DISPATCH STRATEGY", WIDTH / 2, 70);
+    ctx.fillText("TACTICAL DISPATCH STRATEGY", WIDTH / 2, 76);
 
     ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 46px Segoe UI, sans-serif";
-    ctx.fillText("RESCUE COMMANDER", WIDTH / 2, 120);
+    ctx.font = "bold 50px Segoe UI, sans-serif";
+    ctx.fillText("Rescue Commander", WIDTH / 2, 130);
 
-    ctx.fillStyle = "#94a3b8";
+    ctx.fillStyle = "#cbd5e1";
     ctx.font = "15px Segoe UI, sans-serif";
     ctx.fillText(
-      "Prioritize rescue teams across simultaneous emergencies through 5 escalating sectors.",
+      "Click an emergency, then press 1 for Fire, 2 for Medical or 3 for Rescue.",
       WIDTH / 2,
-      154
+      166
     );
 
-    // Legend Card
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "14px Segoe UI, sans-serif";
+    ctx.fillText(
+      "Save red, short-timer cases first. Too many casualties loses the level.",
+      WIDTH / 2,
+      192
+    );
+
+    // Quick Key Strip
     ctx.fillStyle = "rgba(15, 34, 66, 0.85)";
-    drawRoundedRect(130, 182, 700, 114, 10);
+    drawRoundedRect(175, 218, 610, 74, 10);
     ctx.fill();
     ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
     ctx.lineWidth = 1;
     ctx.stroke();
 
     const legend = [
-      { title: "FIRE ENGINE", color: "#ff5c4d", desc: "2.3x vs Structure Fires" },
-      { title: "MEDEVAC", color: "#38bdf8", desc: "Fastest • 2.4x vs Medical" },
-      { title: "HEAVY HAZMAT", color: "#fbbf24", desc: "2.4x vs Hazmat & Collapse" }
+      { key: "1", title: "FIRE", color: "#ff5c4d", desc: "Fires & heat" },
+      { key: "2", title: "MEDICAL", color: "#38bdf8", desc: "Medical crises" },
+      { key: "3", title: "RESCUE", color: "#fbbf24", desc: "Hazmat & collapse" }
     ];
     legend.forEach((item, i) => {
-      const cx = 245 + i * 235;
+      const cx = 278 + i * 202;
       ctx.fillStyle = item.color;
-      ctx.beginPath();
-      ctx.arc(cx, 212, 9 + Math.sin(uiPulse * 3 + i) * 1.2, 0, Math.PI * 2);
+      drawRoundedRect(cx - 58, 236, 28, 28, 6);
       ctx.fill();
+      ctx.fillStyle = "#071326";
+      ctx.font = "bold 15px Segoe UI, sans-serif";
+      ctx.fillText(item.key, cx - 44, 255);
+
+      ctx.textAlign = "left";
       ctx.fillStyle = "#f1f5f9";
       ctx.font = "bold 13px Segoe UI, sans-serif";
-      ctx.fillText(item.title, cx, 242);
+      ctx.fillText(item.title, cx - 22, 247);
       ctx.fillStyle = "#94a3b8";
-      ctx.font = "12px Segoe UI, sans-serif";
-      ctx.fillText(item.desc, cx, 264);
+      ctx.font = "11px Segoe UI, sans-serif";
+      ctx.fillText(item.desc, cx - 22, 263);
+      ctx.textAlign = "center";
     });
 
-    // Action Buttons
+    // Primary Start & How To Play Buttons
     drawButton({
       id: "startCampaign",
       x: WIDTH / 2 - 205,
-      y: 326,
-      w: 200,
-      h: 46,
-      label: "START CAMPAIGN",
+      y: 322,
+      w: 195,
+      h: 48,
+      label: "START",
       variant: "primary",
-      fontSize: 15,
+      fontSize: 16,
       radius: 8,
       onClick: () => startLevel(0, false)
     });
@@ -969,9 +1002,9 @@
     drawButton({
       id: "howToPlay",
       x: WIDTH / 2 + 10,
-      y: 326,
+      y: 322,
       w: 195,
-      h: 46,
+      h: 48,
       label: "HOW TO PLAY",
       variant: "secondary",
       fontSize: 15,
@@ -982,10 +1015,14 @@
       }
     });
 
+    ctx.fillStyle = "#64748b";
+    ctx.font = "bold 12px Segoe UI, sans-serif";
+    ctx.fillText("P pauses  •  R restarts", WIDTH / 2, 396);
+
     // Sector Select Row
     ctx.fillStyle = "#94a3b8";
-    ctx.font = "bold 12px Segoe UI, sans-serif";
-    ctx.fillText("OR JUMP TO SECTOR:", WIDTH / 2, 408);
+    ctx.font = "bold 11px Segoe UI, sans-serif";
+    ctx.fillText("OR JUMP TO LEVEL:", WIDTH / 2, 424);
 
     LEVELS.forEach((lvl, idx) => {
       const bw = 136;
@@ -994,10 +1031,10 @@
       drawButton({
         id: `lvl-${lvl.id}`,
         x: bx,
-        y: 424,
+        y: 438,
         w: bw,
-        h: 46,
-        label: `SECTOR ${lvl.id}`,
+        h: 44,
+        label: `LEVEL ${lvl.id}`,
         sublabel: lvl.name.split(" ")[0],
         variant: "ghost",
         fontSize: 12,
@@ -1017,7 +1054,7 @@
     drawTacticalBackdrop();
 
     ctx.fillStyle = "rgba(14, 32, 61, 0.94)";
-    drawRoundedRect(88, 40, WIDTH - 176, HEIGHT - 80, 14);
+    drawRoundedRect(110, 48, WIDTH - 220, HEIGHT - 96, 14);
     ctx.fill();
     ctx.strokeStyle = "rgba(56, 189, 248, 0.4)";
     ctx.lineWidth = 1.5;
@@ -1026,84 +1063,78 @@
     ctx.textAlign = "center";
     ctx.fillStyle = "#38bdf8";
     ctx.font = "bold 12px Segoe UI, sans-serif";
-    ctx.fillText("FIELD MANUAL", WIDTH / 2, 74);
+    ctx.fillText("SIMPLE GUIDE", WIDTH / 2, 84);
 
     ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 30px Segoe UI, sans-serif";
-    ctx.fillText("HOW TO PLAY", WIDTH / 2, 108);
+    ctx.font = "bold 32px Segoe UI, sans-serif";
+    ctx.fillText("How To Play", WIDTH / 2, 120);
 
-    const colLeft = 128;
-    const colRight = 505;
-    ctx.textAlign = "left";
-
-    // Left column: Objective & Units
-    ctx.fillStyle = "#7dd3fc";
-    ctx.font = "bold 14px Segoe UI, sans-serif";
-    ctx.fillText("1. MATCH UNITS FOR SPEED", colLeft, 152);
-
-    const unitRows = [
-      { color: "#ff5c4d", name: "Fire Engine", desc: "2.3x on Structure Fires, 1.35x on Collapse" },
-      { color: "#38bdf8", name: "MedEvac", desc: "Fastest speed • 2.4x on Medical Crises" },
-      { color: "#fbbf24", name: "Heavy Hazmat", desc: "2.4x on Hazmat Leaks, 2.1x on Collapse" }
+    // Simple numbered steps
+    const steps = [
+      {
+        badge: "1",
+        color: "#38bdf8",
+        title: "Click an emergency, then press a team key:",
+        detail: "1 for Fire   •   2 for Medical   •   3 for Rescue"
+      },
+      {
+        badge: "!",
+        color: "#ef4444",
+        title: "Save red, short-timer cases first.",
+        detail: "Critical calls run out of time quickly — prioritize them!"
+      },
+      {
+        badge: "×",
+        color: "#f59e0b",
+        title: "Too many casualties loses the level.",
+        detail: "Every missed emergency drops City Stability. Hit 0% and you fail."
+      },
+      {
+        badge: "P/R",
+        color: "#4ade80",
+        title: "P pauses and R restarts.",
+        detail: "You can also press Space/Esc to pause, or click the HUD buttons."
+      }
     ];
-    unitRows.forEach((u, i) => {
-      const ry = 182 + i * 44;
-      ctx.fillStyle = u.color;
-      ctx.beginPath();
-      ctx.arc(colLeft + 8, ry - 2, 7, 0, Math.PI * 2);
+
+    steps.forEach((s, i) => {
+      const y = 160 + i * 64;
+      const boxX = 160;
+      const boxW = WIDTH - 320;
+
+      ctx.fillStyle = "rgba(11, 28, 54, 0.9)";
+      drawRoundedRect(boxX, y, boxW, 52, 8);
       ctx.fill();
-      ctx.fillStyle = "#f1f5f9";
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = s.color;
+      drawRoundedRect(boxX + 12, y + 10, 38, 32, 6);
+      ctx.fill();
+      ctx.fillStyle = "#071326";
+      ctx.textAlign = "center";
       ctx.font = "bold 13px Segoe UI, sans-serif";
-      ctx.fillText(u.name, colLeft + 24, ry + 2);
+      ctx.fillText(s.badge, boxX + 31, y + 31);
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 14px Segoe UI, sans-serif";
+      ctx.fillText(s.title, boxX + 64, y + 22);
+
       ctx.fillStyle = "#94a3b8";
       ctx.font = "12px Segoe UI, sans-serif";
-      ctx.fillText(u.desc, colLeft + 24, ry + 20);
+      ctx.fillText(s.detail, boxX + 64, y + 40);
     });
-
-    ctx.fillStyle = "#7dd3fc";
-    ctx.font = "bold 14px Segoe UI, sans-serif";
-    ctx.fillText("2. READ THE BARS", colLeft, 336);
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "12px Segoe UI, sans-serif";
-    ctx.fillText("• Yellow/Red bar: Time left before call fails.", colLeft, 360);
-    ctx.fillText("• Green bar: Rescue progress while units work.", colLeft, 382);
-    ctx.fillText("• CRITICAL calls give bonus points & higher urgency.", colLeft, 404);
-
-    // Right column: Controls & Strategy
-    ctx.fillStyle = "#7dd3fc";
-    ctx.font = "bold 14px Segoe UI, sans-serif";
-    ctx.fillText("3. CONTROLS", colRight, 152);
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "12px Segoe UI, sans-serif";
-    const controls = [
-      "Left-Click Unit (or keys 1–4): Select team",
-      "Left-Click Emergency: Dispatch selected team",
-      "Right-Click Map: Stage unit anywhere on field",
-      "Left-Click HQ: Recall selected unit to base",
-      "Tab: Cycle to next idle unit",
-      "Space / Esc: Pause or resume game",
-      "R: Restart level  •  M: Toggle sound"
-    ];
-    controls.forEach((line, i) => {
-      ctx.fillText(`• ${line}`, colRight, 180 + i * 24);
-    });
-
-    ctx.fillStyle = "#7dd3fc";
-    ctx.font = "bold 14px Segoe UI, sans-serif";
-    ctx.fillText("4. COMMAND TIPS", colRight, 366);
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "12px Segoe UI, sans-serif";
-    ctx.fillText("• Stack multiple teams on one call to rescue faster.", colRight, 390);
-    ctx.fillText("• Re-assign units mid-mission if a closer call hits.", colRight, 412);
 
     // Footer buttons
     drawButton({
       id: "howtoBack",
-      x: WIDTH / 2 - 190,
-      y: 438,
-      w: 170,
-      h: 40,
-      label: howtoReturnState === "paused" ? "BACK TO PAUSE" : "BACK TO MENU",
+      x: WIDTH / 2 - 185,
+      y: 432,
+      w: 165,
+      h: 42,
+      label: howtoReturnState === "paused" ? "BACK TO PAUSE" : "BACK",
       variant: "secondary",
       fontSize: 13,
       onClick: () => stateManager.setState(howtoReturnState)
@@ -1112,12 +1143,12 @@
     drawButton({
       id: "howtoPlayNow",
       x: WIDTH / 2 + 20,
-      y: 438,
-      w: 170,
-      h: 40,
-      label: howtoReturnState === "paused" ? "RESUME MISSION" : "START CAMPAIGN",
+      y: 432,
+      w: 165,
+      h: 42,
+      label: howtoReturnState === "paused" ? "RESUME" : "START",
       variant: "primary",
-      fontSize: 13,
+      fontSize: 14,
       onClick: () => {
         if (howtoReturnState === "paused") {
           stateManager.setState("playing");
@@ -1231,6 +1262,7 @@
         levelScore += gained;
         totalScore += gained;
         rescuedCount += 1;
+        if (selectedEmergencyId === em.id) selectedEmergencyId = null;
 
         for (const w of workers) {
           w.state = "idle";
@@ -1250,6 +1282,7 @@
         stability = Math.max(0, stability - lvl.failPenalty);
         failedCount += 1;
         shakeTimer = 0.28;
+        if (selectedEmergencyId === em.id) selectedEmergencyId = null;
 
         for (const t of teams) {
           if (t.targetEmergencyId === em.id) {
@@ -1509,18 +1542,17 @@
       }
     }
 
-    // Left-click emergency to dispatch selected team
-    const sel = teams.find((t) => t.id === selectedTeamId);
+    // Left-click emergency: select it (so pressing 1/2/3 dispatches that unit)
     for (const em of emergencies) {
       if (dist(pt.x, pt.y, em.x, em.y) <= 26) {
-        if (sel) {
-          dispatchTeamToEmergency(sel, em);
-        }
+        selectedEmergencyId = em.id;
+        AudioFX.click();
         return;
       }
     }
 
     // Left-click HQ to recall selected team
+    const sel = teams.find((t) => t.id === selectedTeamId);
     const hq = LEVELS[currentLevelIndex].hq;
     if (sel && dist(pt.x, pt.y, hq.x, hq.y) <= 34) {
       recallTeamToHQ(sel);
@@ -1565,10 +1597,35 @@
     }
 
     if (st === "playing") {
-      if (e.key >= "1" && e.key <= "4") {
-        const idx = Number(e.key) - 1;
-        if (teams[idx]) selectedTeamId = teams[idx].id;
-      } else if (e.key === " " || e.key === "Escape") {
+      if (e.key === "1" || e.key === "2" || e.key === "3" || e.key === "4") {
+        const keyMap = { "1": "fire", "2": "medic", "3": "heavy" };
+        const wantedType = keyMap[e.key];
+        const em =
+          selectedEmergencyId !== null
+            ? emergencies.find((item) => item.id === selectedEmergencyId)
+            : null;
+
+        if (em) {
+          let chosen = null;
+          if (wantedType) {
+            const matching = teams.filter((t) => t.type === wantedType);
+            chosen =
+              matching.find((t) => t.state === "idle") ||
+              matching[0] ||
+              teams[Number(e.key) - 1];
+          } else {
+            chosen = teams[Number(e.key) - 1];
+          }
+          if (chosen) {
+            selectedTeamId = chosen.id;
+            dispatchTeamToEmergency(chosen, em);
+            selectedEmergencyId = null;
+          }
+        } else {
+          const idx = Number(e.key) - 1;
+          if (teams[idx]) selectedTeamId = teams[idx].id;
+        }
+      } else if (e.key === "p" || e.key === "P" || e.key === " " || e.key === "Escape") {
         e.preventDefault();
         stateManager.setState("paused");
       } else if (e.key === "r" || e.key === "R") {
@@ -1585,7 +1642,7 @@
     }
 
     if (st === "paused") {
-      if (e.key === " " || e.key === "Escape") {
+      if (e.key === "p" || e.key === "P" || e.key === " " || e.key === "Escape") {
         e.preventDefault();
         stateManager.setState("playing");
       } else if (e.key === "r" || e.key === "R") {
