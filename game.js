@@ -1836,10 +1836,11 @@
       id: "muteBtn",
       x: 738,
       y: 12,
-      w: 64,
+      w: 66,
       h: 28,
-      label: AudioFX.muted ? "UNMUTE" : "MUTE",
-      fontSize: 11,
+      label: AudioFX.muted ? "SFX: OFF" : "SFX: ON",
+      variant: AudioFX.muted ? "danger" : "secondary",
+      fontSize: 10,
       radius: 5,
       disabled: !interactive,
       onClick: () => {
@@ -1848,15 +1849,27 @@
     });
     drawButton({
       id: "restartBtn",
-      x: 879,
+      x: 812,
       y: 12,
-      w: 65,
+      w: 70,
       h: 28,
       label: "RESTART",
-      fontSize: 11,
+      fontSize: 10.5,
       radius: 5,
       disabled: !interactive,
-      onClick: () => startLevel(currentLevelIndex, false)
+      onClick: () => restartLevel()
+    });
+    drawButton({
+      id: "menuBtn",
+      x: 890,
+      y: 12,
+      w: 58,
+      h: 28,
+      label: "MENU",
+      fontSize: 10.5,
+      radius: 5,
+      disabled: !interactive,
+      onClick: () => stateManager.setState("menu")
     });
   }
 
@@ -1934,7 +1947,7 @@
       const available = availableUnits.length;
       const isUnavailable = available === 0;
       const isSelected = !isUnavailable && selTeam && selTeam.type === type;
-      const h = 68;
+      const h = 64;
       const hovered =
         interactive &&
         !isUnavailable &&
@@ -1966,7 +1979,7 @@
 
       // Left key badge (1 / 2 / 3)
       ctx.fillStyle = isUnavailable ? "#334155" : spec.color;
-      drawRoundedRect(innerX + 10, curY + 18, 26, 32, 6);
+      drawRoundedRect(innerX + 10, curY + 16, 26, 32, 6);
       ctx.fill();
       ctx.fillStyle = isUnavailable
         ? "#64748b"
@@ -1975,25 +1988,25 @@
         : "#ffffff";
       ctx.font = "bold 14px Segoe UI, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(spec.keyHint, innerX + 23, curY + 39);
+      ctx.fillText(spec.keyHint, innerX + 23, curY + 37);
 
       // Type icon badge
       const iconBg = isUnavailable ? "#1e293b" : "rgba(15, 23, 42, 0.8)";
       ctx.fillStyle = iconBg;
       ctx.beginPath();
-      ctx.arc(innerX + 57, curY + 34, 15, 0, Math.PI * 2);
+      ctx.arc(innerX + 57, curY + 32, 15, 0, Math.PI * 2);
       ctx.fill();
-      drawTeamIcon(type, innerX + 57, curY + 34, 8, isUnavailable ? "#475569" : spec.color);
+      drawTeamIcon(type, innerX + 57, curY + 32, 8, isUnavailable ? "#475569" : spec.color);
 
       // Name & available/total count
       ctx.textAlign = "left";
       ctx.fillStyle = isUnavailable ? "#64748b" : "#f8fafc";
       ctx.font = "bold 14px Segoe UI, sans-serif";
-      ctx.fillText(spec.name, innerX + 80, curY + 26);
+      ctx.fillText(spec.name, innerX + 80, curY + 24);
 
       ctx.fillStyle = isUnavailable ? "#475569" : "#4ade80";
       ctx.font = "bold 11px Segoe UI, sans-serif";
-      ctx.fillText(`${available} / ${total} AVAILABLE`, innerX + 80, curY + 46);
+      ctx.fillText(`${available} / ${total} AVAILABLE`, innerX + 80, curY + 44);
 
       if (isUnavailable) {
         ctx.fillStyle = "#475569";
@@ -2009,27 +2022,25 @@
           w: innerW,
           h,
           onClick: () => {
-            const unit = availableUnits[0];
-            if (!unit) return;
             const em =
               selectedEmergencyId !== null
                 ? emergencies.find((e) => e.id === selectedEmergencyId)
                 : null;
-            selectedTeamId = unit.id;
             if (em) {
-              dispatchTeamToEmergency(unit, em);
-              selectedEmergencyId = null;
+              tryDispatchTypeToEmergency(type, em);
+            } else if (availableUnits[0]) {
+              selectedTeamId = availableUnits[0].id;
             }
           }
         });
       }
 
-      curY += h + 10;
+      curY += h + 8;
     });
 
-    // Selected emergency quick-dispatch box
-    const boxY = Math.max(curY + 8, 344);
-    const boxH = 122;
+    // Selected emergency information card
+    const boxY = Math.max(curY + 8, 322);
+    const boxH = 166;
     ctx.fillStyle = "#0b1c36";
     drawRoundedRect(innerX, boxY, innerW, boxH, 7);
     ctx.fill();
