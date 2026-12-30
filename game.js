@@ -2721,58 +2721,108 @@
         waitTime: 0,
         work: 3 * next.severity, // 3 seconds multiplied by severity
         progress: 0,
-        duration: next.duration,
-        timeLeft: next.duration,
-        critical: next.critical,
-        pulse: 0
+        arrivalTimeLeft: null,
+        resolved: false,
+        urgentPlayed: false,
+        duration: next.countdown,
+        timeLeft: next.countdown,
+        critical: next.severity >= 3,
+        pulse: 0,
+        alertTimer: 0.95,
+        alertDuration: 0.95
       });
-      AudioFX.spawn(next.critical);
+      AudioFX.spawn(next.severity >= 3);
     }
 
-    // Update teams
+    // Update teams (vehicles travel at 220 px/s along waypoints)
     for (const team of teams) {
       if (team.state === "moving") {
         if (team.targetEmergencyId !== null) {
           const targetEm = emergencies.find((e) => e.id === team.targetEmergencyId);
           if (!targetEm) {
-            team.state = "idle";
+            // Emergency expired/gone while travelling -> turn back to Headquarters safely
             team.targetEmergencyId = null;
-            team.targetX = null;
-            team.targetY = null;
+            team.targetX = team.homeX;
+            team.targetY = team.homeY;
+            team.waypoints = buildWaypoints(team.x, team.y, team.homeX, team.homeY);
+            team.state = "returning";
             continue;
           }
           team.targetX = targetEm.x;
           team.targetY = targetEm.y;
         }
 
-        const dx = team.targetX - team.x;
-        const dy = team.targetY - team.y;
+        const wps =
+          team.waypoints && team.waypoints.length > 0
+            ? team.waypoints
+            : [{ x: team.targetX, y: team.targetY }];
+        const wp = wps[0];
+        const isFinal = wps.length === 1;
+        const dx = wp.x - team.x;
+        const dy = wp.y - team.y;
         const d = Math.hypot(dx, dy);
-        const arrivalRadius = team.targetEmergencyId !== null ? 18 : 5;
+        const arrivalRadius = isFinal && team.targetEmergencyId !== null ? 18 : 6;
 
         if (d <= arrivalRadius) {
-          if (team.targetEmergencyId !== null) {
+          if (!isFinal) {
+            wps.shift();
+          } else if (team.targetEmergencyId !== null) {
             team.state = "working";
+            team.waypoints = [];
+            const em = emergencies.find((e) => e.id === team.targetEmergencyId);
+            if (em && em.arrivalTimeLeft === null) {
+              em.arrivalTimeLeft = em.timeLeft;
+            }
           } else {
             team.x = team.targetX;
             team.y = team.targetY;
             team.state = "idle";
             team.targetX = null;
             team.targetY = null;
+            team.waypoints = [];
           }
         } else {
           team.angle = Math.atan2(dy, dx);
-          const step = Math.min(d, team.spec.speed * dt);
+          const step = Math.min(d, getVehicleSpeed(team) * dt);
+          team.x += (dx / d) * step;
+          team.y += (dy / d) * step;
+        }
+      } else if (team.state === "returning") {
+        const wps =
+          team.waypoints && team.waypoints.length > 0
+            ? team.waypoints
+            : [{ x: team.homeX, y: team.homeY }];
+        const wp = wps[0];
+        const isFinal = wps.length === 1;
+        const dx = wp.x - team.x;
+        const dy = wp.y - team.y;
+        const d = Math.hypot(dx, dy);
+        if (d <= 6) {
+          if (!isFinal) {
+            wps.shift();
+          } else {
+            team.x = team.homeX;
+            team.y = team.homeY;
+            team.state = "idle";
+            team.targetX = null;
+            team.targetY = null;
+            team.targetEmergencyId = null;
+            team.waypoints = [];
+          }
+        } else {
+          team.angle = Math.atan2(dy, dx);
+          const step = Math.min(d, getVehicleSpeed(team) * dt);
           team.x += (dx / d) * step;
           team.y += (dy / d) * step;
         }
       } else if (team.state === "working") {
         const targetEm = emergencies.find((e) => e.id === team.targetEmergencyId);
         if (!targetEm) {
-          team.state = "idle";
           team.targetEmergencyId = null;
-          team.targetX = null;
-          team.targetY = null;
+          team.targetX = team.homeX;
+          team.targetY = team.homeY;
+          team.waypoints = buildWaypoints(team.x, team.y, team.homeX, team.homeY);
+          team.state = "returning";
         } else {
           team.angle = Math.atan2(targetEm.y - team.y, targetEm.x - team.x);
         }
@@ -2783,22 +2833,76 @@
     for (let i = emergencies.length - 1; i >= 0; i--) {
       const em = emergencies[i];
       em.pulse += dt * (em.critical ? 5.5 : 3.2);
+      if (em.alertTimer > 0) {
+        em.alertTimer = Math.max(0, em.alertTimer - dt);
+      }
+
+      // Ambient rising smoke puffs at active fire emergencies (drawn beneath icons)
+      if (em.type === "fire" && Math.random() < dt * 4.5) {
+        addSmokePuff(em.x, em.y);
+      }
 
       const workers = teams.filter(
         (t) => t.state === "working" && t.targetEmergencyId === em.id
       );
 
-      if (workers.length > 0) {
-        let totalRate = 0;
-        for (const w of workers) {
-          const mult = w.spec.bonusTypes[em.type] || 1.0;
-          totalRate += w.spec.baseWork * mult;
+      // Dual-team cases require ALL listed team types to be on-site
+      const reqTypes = getRequiredTeams(em);
+      const hasAllRequired = reqTypes.every((rt) => workers.some((w) => w.type === rt));
+      em.stabilized = hasAllRequired;
+
+      if (hasAllRequired) {
+        if (em.arrivalTimeLeft === null) {
+          em.arrivalTimeLeft = em.timeLeft;
         }
-        em.progress += totalRate * dt;
+        em.progress = Math.min(em.work, em.progress + dt);
       }
 
-      const timerRate = workers.length > 0 ? 0.55 : 1.0;
-      em.timeLeft -= dt * timerRate;
+      // Stop countdown only when all required team(s) are working on-site
+      if (!hasAllRequired) {
+        const parkSpeedup =
+          isFloodLevel() && !floodgateOpen && PARK_ADJACENT_SITES.has(em.siteId)
+            ? 1.6
+            : 1.0;
+        em.timeLeft -= dt * parkSpeedup;
+
+        // Urgent warning sound at 5 seconds (once per emergency)
+        if (!em.urgentPlayed && em.timeLeft <= 5 && em.timeLeft > 0) {
+          em.urgentPlayed = true;
+          AudioFX.urgent();
+        }
+
+        // Level 5 escalation: waiting severity 1 or 2 cases rise one level after 12 seconds
+        if (isEscalationLevel() && em.severity < 3) {
+          em.waitTime = (em.waitTime || 0) + dt;
+          if (em.waitTime >= 12) {
+            em.waitTime = 0;
+            em.severity += 1;
+            em.critical = em.severity >= 3;
+            em.work = 3 * em.severity;
+            em.duration = DATA.severityCountdowns[em.severity];
+            em.timeLeft = Math.min(em.timeLeft, em.duration);
+            AudioFX.spawn(em.severity >= 3);
+            addPopup(em.x, em.y - 26, `ESCALATED -> SEV ${em.severity}!`, "#f97316");
+          }
+        }
+      }
+
+      if (!em.resolved && em.progress >= em.work) {
+        em.resolved = true;
+        const secsAtArrival = Math.max(
+          0,
+          Math.floor(em.arrivalTimeLeft !== null ? em.arrivalTimeLeft : em.timeLeft)
+        );
+        const baseScore = 100 * em.severity;
+        const timeBonus = 5 * secsAtArrival;
+        const lowerWaiting =
+          em.severity === 3 &&
+          emergencies.some(
+            (other) => other.id !== em.id && !other.resolved && other.severity < 3
+          );
+        const priorityBonus = lowerWaiting ? 200 : 0;
+        const gained = baseScore + timeBonus + priorityBonus;
 
       if (em.progress >= em.work) {
         const bonus = Math.round(em.timeLeft * 6) + (em.critical ? 120 : 0);
