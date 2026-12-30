@@ -1031,6 +1031,11 @@
       for (const rh of CITY.roadsH) {
         ctx.fillStyle = "#223044";
         ctx.fillRect(rv.x + 1, rh.y + 1, rv.w - 2, rh.h - 2);
+        ctx.fillStyle = "rgba(226, 232, 240, 0.25)";
+        for (let sx = rv.x + 4; sx < rv.x + rv.w - 4; sx += 6) {
+          ctx.fillRect(sx, rh.y + 2, 3, 4);
+          ctx.fillRect(sx, rh.y + rh.h - 6, 3, 4);
+        }
       }
     }
 
@@ -1055,12 +1060,21 @@
     ctx.stroke();
     ctx.globalAlpha = 1;
 
-    // Small park pond
+    // Small park pond with animated water shimmer
+    const pondX = park.x + 44;
+    const pondY = park.y + 34;
     ctx.fillStyle = "#1d4ed8";
-    ctx.globalAlpha = 0.45;
+    ctx.globalAlpha = 0.52;
     ctx.beginPath();
-    ctx.ellipse(park.x + 44, park.y + 34, 22, 14, -0.2, 0, Math.PI * 2);
+    ctx.ellipse(pondX, pondY, 22, 14, -0.2, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = "rgba(186, 230, 253, 0.45)";
+    ctx.lineWidth = 1.2;
+    const ripple = (levelTime * 1.4) % 1;
+    ctx.beginPath();
+    ctx.ellipse(pondX, pondY, 6 + ripple * 13, 3 + ripple * 8, -0.2, 0, Math.PI * 2);
+    ctx.globalAlpha = (1 - ripple) * 0.55;
+    ctx.stroke();
     ctx.globalAlpha = 1;
 
     // Park trees (top-down canopies)
@@ -1089,8 +1103,10 @@
     ctx.textAlign = "center";
     ctx.fillText(park.label, park.x + park.w / 2, park.y + park.h - 8);
 
-    // 3. Building Blocks (top-down rooftops with skylight details)
-    for (const b of CITY.blocks) {
+    // 3. Building Blocks (top-down rooftops with lit windows)
+    const lightsOn = hasMapLight();
+    for (let bi = 0; bi < CITY.blocks.length; bi++) {
+      const b = CITY.blocks[bi];
       // Sidewalk rim
       ctx.fillStyle = "#1e2e45";
       drawRoundedRect(b.x, b.y, b.w, b.h, 6);
@@ -1109,15 +1125,36 @@
       ctx.strokeStyle = "rgba(56, 189, 248, 0.18)";
       ctx.stroke();
 
-      // Subtle rooftop sub-sections
-      if (bw > 70) {
-        const halfW = (bw - 10) / 2;
+      // Subtle rooftop sub-sections & lit windows
+      const subRects =
+        bw > 70
+          ? [
+              { x: b.x + pad + 4, y: b.y + pad + 5, w: (bw - 10) / 2, h: bh - 10 },
+              { x: b.x + pad + (bw - 10) / 2 + 6, y: b.y + pad + 5, w: (bw - 10) / 2, h: bh - 10 }
+            ]
+          : [{ x: b.x + pad + 5, y: b.y + pad + 6, w: bw - 10, h: bh - 12 }];
+
+      for (let si = 0; si < subRects.length; si++) {
+        const sr = subRects[si];
         ctx.fillStyle = "#183358";
-        ctx.fillRect(b.x + pad + 4, b.y + pad + 5, halfW, bh - 10);
-        ctx.fillRect(b.x + pad + halfW + 6, b.y + pad + 5, halfW, bh - 10);
-      } else {
-        ctx.fillStyle = "#183358";
-        ctx.fillRect(b.x + pad + 5, b.y + pad + 6, bw - 10, bh - 12);
+        ctx.fillRect(sr.x, sr.y, sr.w, sr.h);
+
+        // Deterministic lit windows grid (dims automatically during blackout)
+        for (let wy = sr.y + 6; wy < sr.y + sr.h - 8; wy += 12) {
+          for (let wx = sr.x + 6; wx < sr.x + sr.w - 8; wx += 11) {
+            const hash = (bi * 17 + si * 31 + wx * 3 + wy * 7) % 10;
+            if (!lightsOn) {
+              ctx.fillStyle = "rgba(30, 41, 59, 0.65)";
+            } else if (hash < 4) {
+              ctx.fillStyle = "rgba(253, 224, 71, 0.42)"; // warm lit window
+            } else if (hash < 6) {
+              ctx.fillStyle = "rgba(125, 211, 252, 0.28)"; // cool office light
+            } else {
+              ctx.fillStyle = "rgba(15, 23, 42, 0.55)";
+            }
+            ctx.fillRect(wx, wy, 5, 5);
+          }
+        }
       }
     }
 
@@ -1144,8 +1181,126 @@
       ctx.restore();
     }
 
-    // 5. Headquarters Compound (clearly labelled at bottom left)
-    const hq = lvl.hq;
+    // 5. River Divide: river, long north detour road & central bridge
+    if (isRiverLevel()) {
+      // Long detour road around the northern end of the river
+      ctx.save();
+      ctx.fillStyle = "#223044";
+      ctx.fillRect(324, DETOUR_Y - 14, 176, 28);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.3)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(324, DETOUR_Y - 14, 176, 28);
+      ctx.strokeStyle = "rgba(250, 204, 21, 0.5)";
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(328, DETOUR_Y);
+      ctx.lineTo(496, DETOUR_Y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "bold 9px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("LONG DETOUR ROAD", RIVER_CENTER_X, DETOUR_Y - 19);
+
+      // River channel (stops at RIVER_TOP so detour wraps around the end)
+      ctx.fillStyle = "#0b3b66";
+      ctx.fillRect(RIVER_X, RIVER_TOP, RIVER_W, MAP_BOTTOM - RIVER_TOP);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(RIVER_X, RIVER_TOP, RIVER_W, MAP_BOTTOM - RIVER_TOP);
+
+      // Subtle animated water streaks
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.25)";
+      ctx.lineWidth = 1.5;
+      const waveOff = (levelTime * 22) % 34;
+      for (let wy = RIVER_TOP + waveOff; wy < MAP_BOTTOM - 8; wy += 34) {
+        ctx.beginPath();
+        ctx.moveTo(RIVER_X + 10, wy);
+        ctx.lineTo(RIVER_X + 10, wy + 12);
+        ctx.moveTo(RIVER_X + 28, wy + 8);
+        ctx.lineTo(RIVER_X + 28, wy + 20);
+        ctx.stroke();
+      }
+
+      // Central Bridge (lowered = short road crossing, raised = gate open/blocked)
+      const bx = RIVER_X - 8;
+      const bw = RIVER_W + 16;
+      if (bridgeLowered) {
+        ctx.fillStyle = "#2b3b52";
+        drawRoundedRect(bx, BRIDGE_Y, bw, BRIDGE_H, 4);
+        ctx.fill();
+        ctx.strokeStyle = "#4ade80";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.65)";
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(bx + 4, BRIDGE_CENTER_Y);
+        ctx.lineTo(bx + bw - 4, BRIDGE_CENTER_Y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        // Raised warning bars
+        ctx.fillStyle = "rgba(239, 68, 68, 0.22)";
+        ctx.fillRect(bx, BRIDGE_Y, bw, BRIDGE_H);
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(bx, BRIDGE_Y + 4, 8, BRIDGE_H - 8);
+        ctx.fillRect(bx + bw - 8, BRIDGE_Y + 4, 8, BRIDGE_H - 8);
+        ctx.strokeStyle = "#facc15";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(bx + 8, BRIDGE_Y + 6);
+        ctx.lineTo(bx + 22, BRIDGE_Y + 18);
+        ctx.moveTo(bx + bw - 8, BRIDGE_Y + 6);
+        ctx.lineTo(bx + bw - 22, BRIDGE_Y + 18);
+        ctx.stroke();
+      }
+      ctx.fillStyle = bridgeLowered ? "#4ade80" : "#facc15";
+      ctx.font = "bold 9px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        bridgeLowered ? "BRIDGE OPEN" : "BRIDGE RAISED",
+        RIVER_CENTER_X,
+        BRIDGE_Y + BRIDGE_H + 12
+      );
+      // Optional Flood Alert overlays
+      if (isFloodLevel()) {
+        if (floodgateOpen) {
+          // Open floodgate: floods the lower roads (half speed)
+          ctx.fillStyle = "rgba(14, 116, 144, 0.34)";
+          ctx.fillRect(MAP_LEFT, LOWER_FLOOD_Y, MAP_RIGHT - MAP_LEFT, MAP_BOTTOM - LOWER_FLOOD_Y);
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.5)";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(MAP_LEFT, LOWER_FLOOD_Y);
+          ctx.lineTo(MAP_RIGHT, LOWER_FLOOD_Y);
+          ctx.stroke();
+          ctx.fillStyle = "#bae6fd";
+          ctx.font = "bold 10px Segoe UI, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("FLOODED LOWER ROADS (0.5× SPEED)", 290, LOWER_FLOOD_Y + 14);
+        } else {
+          // Closed floodgate: floods the park (speeds up nearby countdowns)
+          const p = CITY.park;
+          ctx.fillStyle = "rgba(14, 116, 144, 0.55)";
+          drawRoundedRect(p.x, p.y, p.w, p.h, 8);
+          ctx.fill();
+          ctx.strokeStyle = "#f97316";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = "#ffedd5";
+          ctx.font = "bold 10px Segoe UI, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("PARK FLOODED!", p.x + p.w / 2, p.y + p.h / 2 - 4);
+          ctx.fillText("NEARBY TIMERS 1.6×", p.x + p.w / 2, p.y + p.h / 2 + 10);
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // 6. Headquarters Compound (clearly labelled at bottom left)
+    const hq = (activeLevel && activeLevel.hq) || DATA.hq;
     const padX = 28;
     const padY = 404;
     const padW = 148;
@@ -1184,6 +1339,14 @@
     ctx.fillText("HEADQUARTERS", padX + padW / 2, padY + padH - 10);
     ctx.restore();
 
+    // Blackout dim overlay when lights are unpowered
+    if (isBlackoutLevel() && !hasMapLight()) {
+      ctx.save();
+      ctx.fillStyle = "rgba(2, 6, 23, 0.56)";
+      ctx.fillRect(MAP_LEFT, MAP_TOP, MAP_RIGHT - MAP_LEFT, MAP_BOTTOM - MAP_TOP);
+      ctx.restore();
+    }
+
     // Outer map border
     ctx.strokeStyle = "rgba(56, 189, 248, 0.3)";
     ctx.lineWidth = 1.5;
@@ -1192,16 +1355,23 @@
 
   function drawDispatchLines() {
     for (const team of teams) {
-      if (team.state === "moving" && team.targetX !== null) {
+      if ((team.state === "moving" || team.state === "returning") && team.targetX !== null) {
+        const pts =
+          team.waypoints && team.waypoints.length > 0
+            ? team.waypoints
+            : [{ x: team.targetX, y: team.targetY }];
         ctx.save();
         ctx.beginPath();
         ctx.moveTo(team.x, team.y);
-        ctx.lineTo(team.targetX, team.targetY);
-        ctx.strokeStyle = team.spec.color;
-        ctx.globalAlpha = 0.6;
-        ctx.lineWidth = 2;
-        ctx.setLineDash([6, 5]);
+        for (const wp of pts) {
+          ctx.lineTo(wp.x, wp.y);
+        }
+        ctx.strokeStyle = team.state === "returning" ? "#94a3b8" : team.spec.color;
+        ctx.globalAlpha = team.state === "returning" ? 0.45 : 0.85;
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([4, 6]);
         ctx.stroke();
+        ctx.setLineDash([]);
         ctx.restore();
       }
     }
@@ -1242,6 +1412,68 @@
         ctx.restore();
       }
     }
+  }
+
+  const SEVERITY_COLORS = {
+    1: "#facc15", // yellow
+    2: "#f97316", // orange
+    3: "#ef4444"  // red
+  };
+
+  function getSeverityColor(severity) {
+    return SEVERITY_COLORS[severity] || "#facc15";
+  }
+
+  function drawEmergencyIcon(type, cx, cy, size, color) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = color;
+
+    if (type === "fire") {
+      // Flame icon
+      ctx.beginPath();
+      ctx.moveTo(0, -size);
+      ctx.quadraticCurveTo(size * 0.9, -size * 0.1, size * 0.65, size * 0.6);
+      ctx.quadraticCurveTo(0, size * 1.15, -size * 0.65, size * 0.6);
+      ctx.quadraticCurveTo(-size * 0.9, -size * 0.1, 0, -size);
+      ctx.closePath();
+      ctx.fill();
+    } else if (type === "medical") {
+      // Medical cross icon
+      const thick = size * 0.56;
+      const len = size * 1.75;
+      drawRoundedRect(-thick / 2, -len / 2, thick, len, 2);
+      ctx.fill();
+      drawRoundedRect(-len / 2, -thick / 2, len, thick, 2);
+      ctx.fill();
+    } else {
+      // Trapped person icon (collapse / hazmat rescue)
+      ctx.beginPath();
+      ctx.arc(0, -size * 0.52, size * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(2, size * 0.28);
+      ctx.lineCap = "round";
+      // Torso
+      ctx.beginPath();
+      ctx.moveTo(0, -size * 0.12);
+      ctx.lineTo(0, size * 0.58);
+      ctx.stroke();
+      // Raised arms (calling for rescue)
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.65, -size * 0.28);
+      ctx.lineTo(0, size * 0.08);
+      ctx.lineTo(size * 0.65, -size * 0.28);
+      ctx.stroke();
+      // Legs
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.42, size * 0.95);
+      ctx.lineTo(0, size * 0.54);
+      ctx.lineTo(size * 0.42, size * 0.95);
+      ctx.stroke();
+    }
+
+    ctx.restore();
   }
 
   function drawEmergencies() {
