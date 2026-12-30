@@ -3055,8 +3055,8 @@
       gameOverReason || `${LEVELS[currentLevelIndex].name} overwhelmed`,
       "#f87171",
       [
-        { label: "Rescued", value: `${rescuedCount}` },
-        { label: "Missed", value: `${failedCount}` },
+        { label: "Rescued / Casualties", value: `${rescuedCount} / ${failedCount}` },
+        { label: "Accuracy", value: `${getAccuracyPercent()}% (${correctDispatches}/${totalDispatchAttempts})` },
         { label: "Score", value: `${totalScore}` }
       ],
       [
@@ -3064,7 +3064,7 @@
           id: "retryLevel",
           label: "RETRY LEVEL",
           variant: "primary",
-          onClick: () => startLevel(currentLevelIndex, false)
+          onClick: () => restartLevel()
         },
         {
           id: "gameoverMenu",
@@ -3083,29 +3083,33 @@
 
   function drawWin() {
     drawBattlefield();
-    const rank =
-      totalScore >= 7500 ? "S" : totalScore >= 6000 ? "A" : totalScore >= 4500 ? "B" : "C";
     drawModalCard(
-      "ALL SECTORS SAVED!",
-      "You are Rescue Commander",
+      "VICTORY!",
+      "All 5 City Sectors Saved",
       "#4ade80",
       [
-        { label: "Final Score", value: `${totalScore}` },
-        { label: "Commander Rank", value: rank },
-        { label: "Final Stability", value: `${Math.round(stability)}%` }
+        { label: "Total Score", value: `${totalScore}` },
+        { label: "Overall Accuracy", value: `${getOverallAccuracyPercent()}%` },
+        { label: "Total Rescues", value: `${campaignRescues}` }
       ],
       [
         {
           id: "playAgain",
           label: "PLAY AGAIN",
           variant: "primary",
-          onClick: () => startLevel(0, false)
+          onClick: () => {
+            resetAllGameData();
+            startLevel(0, false);
+          }
         },
         {
           id: "winMenu",
           label: "MAIN MENU",
           variant: "secondary",
-          onClick: () => stateManager.setState("menu")
+          onClick: () => {
+            resetAllGameData();
+            stateManager.setState("menu");
+          }
         }
       ]
     );
@@ -3155,7 +3159,7 @@
   });
 
   canvas.addEventListener("mousedown", (e) => {
-    AudioFX.ensure();
+    AudioFX.unlock(); // Start Web Audio only after the first click
     const pt = getCanvasPoint(e.clientX, e.clientY);
     pointer.x = pt.x;
     pointer.y = pt.y;
@@ -3195,20 +3199,30 @@
       }
     }
 
-    // Left-click emergency: select it (so pressing 1/2/3 dispatches that unit)
-    for (const em of emergencies) {
-      if (dist(pt.x, pt.y, em.x, em.y) <= 26) {
-        selectedEmergencyId = em.id;
-        AudioFX.click();
-        return;
-      }
+    // Left-click emergency: always choose the nearest one to the mouse pointer
+    const nearestEm = findNearestEmergency(pt.x, pt.y, 28);
+    if (nearestEm) {
+      selectedEmergencyId = nearestEm.id;
+      AudioFX.click();
+      return;
     }
 
     // Left-click HQ to recall selected team
     const sel = teams.find((t) => t.id === selectedTeamId);
-    const hq = LEVELS[currentLevelIndex].hq;
+    const hq = (activeLevel && activeLevel.hq) || DATA.hq;
     if (sel && dist(pt.x, pt.y, hq.x, hq.y) <= 34) {
       recallTeamToHQ(sel);
+      return;
+    }
+
+    // Clicking empty map space clears the emergency selection
+    if (
+      pt.x >= MAP_LEFT &&
+      pt.x <= MAP_RIGHT &&
+      pt.y >= MAP_TOP &&
+      pt.y <= MAP_BOTTOM
+    ) {
+      selectedEmergencyId = null;
     }
   });
 
@@ -3246,6 +3260,14 @@
 
     if (e.key === "m" || e.key === "M") {
       AudioFX.muted = !AudioFX.muted;
+      if (stateManager.current === "playing") {
+        addPopup(
+          (MAP_LEFT + MAP_RIGHT) / 2,
+          MAP_TOP + 54,
+          AudioFX.muted ? "SOUND MUTED" : "SOUND ON",
+          AudioFX.muted ? "#f87171" : "#4ade80"
+        );
+      }
       return;
     }
 
@@ -3258,22 +3280,8 @@
             ? emergencies.find((item) => item.id === selectedEmergencyId)
             : null;
 
-        if (em) {
-          let chosen = null;
-          if (wantedType) {
-            const matching = teams.filter((t) => t.type === wantedType);
-            chosen =
-              matching.find((t) => t.state === "idle") ||
-              matching[0] ||
-              teams[Number(e.key) - 1];
-          } else {
-            chosen = teams[Number(e.key) - 1];
-          }
-          if (chosen) {
-            selectedTeamId = chosen.id;
-            dispatchTeamToEmergency(chosen, em);
-            selectedEmergencyId = null;
-          }
+        if (em && wantedType) {
+          tryDispatchTypeToEmergency(wantedType, em);
         } else {
           const idx = Number(e.key) - 1;
           if (teams[idx]) selectedTeamId = teams[idx].id;
@@ -3281,8 +3289,14 @@
       } else if (e.key === "p" || e.key === "P" || e.key === " " || e.key === "Escape") {
         e.preventDefault();
         stateManager.setState("paused");
+      } else if (e.key === "q" || e.key === "Q") {
+        toggleBridge();
+      } else if (e.key === "w" || e.key === "W") {
+        toggleFloodgate();
+      } else if (e.key === "e" || e.key === "E") {
+        togglePowerMode();
       } else if (e.key === "r" || e.key === "R") {
-        startLevel(currentLevelIndex, false);
+        restartLevel();
       } else if (e.key === "Tab") {
         e.preventDefault();
         const idle = teams.filter((t) => t.state === "idle");
@@ -3298,8 +3312,14 @@
       if (e.key === "p" || e.key === "P" || e.key === " " || e.key === "Escape") {
         e.preventDefault();
         stateManager.setState("playing");
+      } else if (e.key === "q" || e.key === "Q") {
+        toggleBridge();
+      } else if (e.key === "w" || e.key === "W") {
+        toggleFloodgate();
+      } else if (e.key === "e" || e.key === "E") {
+        togglePowerMode();
       } else if (e.key === "r" || e.key === "R") {
-        startLevel(currentLevelIndex, false);
+        restartLevel();
       }
     }
   });
