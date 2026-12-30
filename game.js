@@ -473,6 +473,7 @@
       const ang = Math.random() * Math.PI * 2;
       const spd = 30 + Math.random() * 90;
       particles.push({
+        kind: "spark",
         x,
         y,
         vx: Math.cos(ang) * spd,
@@ -485,6 +486,21 @@
     }
   }
 
+  function addSmokePuff(x, y) {
+    if (particles.length > 100) return;
+    particles.push({
+      kind: "smoke",
+      x: x + (Math.random() - 0.5) * 14,
+      y: y - 4 + (Math.random() - 0.5) * 6,
+      vx: (Math.random() - 0.5) * 10 + 6,
+      vy: -18 - Math.random() * 14,
+      r: 5 + Math.random() * 5,
+      color: Math.random() > 0.35 ? "#334155" : "#475569",
+      life: 1.0 + Math.random() * 0.45,
+      maxLife: 1.45
+    });
+  }
+
   function updateEffects(dt) {
     if (shakeTimer > 0) {
       shakeTimer = Math.max(0, shakeTimer - dt);
@@ -494,8 +510,12 @@
       const p = particles[i];
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= 0.94;
-      p.vy *= 0.94;
+      if (p.kind === "smoke") {
+        p.r += 7 * dt;
+      } else {
+        p.vx *= 0.94;
+        p.vy *= 0.94;
+      }
       p.life -= dt;
       if (p.life <= 0) particles.splice(i, 1);
     }
@@ -510,26 +530,44 @@
 
   // --- Level Lifecycle ---
   function startLevel(index, keepTotalScore) {
-    currentLevelIndex = index;
-    const lvl = LEVELS[index];
+    activeLevel = DATA.loadLevel(index);
+    currentLevelIndex = activeLevel.index;
+    const lvl = activeLevel;
     if (!keepTotalScore) {
       totalScore = 0;
+      levelStartScore = 0;
+      campaignRescues = 0;
+      campaignCorrect = 0;
+      campaignAttempts = 0;
+      levelStartCampaignRescues = 0;
+      levelStartCampaignCorrect = 0;
+      levelStartCampaignAttempts = 0;
+    } else {
+      levelStartScore = totalScore;
+      levelStartCampaignRescues = campaignRescues;
+      levelStartCampaignCorrect = campaignCorrect;
+      levelStartCampaignAttempts = campaignAttempts;
     }
     levelScore = 0;
     levelTime = 0;
-    maxStability = lvl.maxStability;
-    stability = lvl.maxStability;
+    timeRemaining = lvl.timeRemaining;
+    rescueTarget = lvl.rescueTarget;
+    casualtyLimit = lvl.casualtyLimit;
+    suppliesLeft = lvl.suppliesLeft;
+    maxStability = lvl.casualtyLimit;
+    stability = lvl.casualtyLimit;
     rescuedCount = 0;
     failedCount = 0;
+    correctDispatches = 0;
+    totalDispatchAttempts = 0;
+    gameOverReason = "";
     shakeTimer = 0;
     particles = [];
     popups = [];
     emergencies = [];
     hoveredEmergencyId = null;
 
-    pendingSpawns = lvl.emergencies
-      .map((e, idx) => ({ ...e, id: idx + 1 }))
-      .sort((a, b) => a.time - b.time);
+    pendingSpawns = lvl.emergencies;
 
     const typeOrder = ["fire", "medic", "heavy"];
     const teamSpecs = [];
@@ -568,14 +606,67 @@
 
     selectedTeamId = teams.length > 0 ? teams[0].id : null;
     selectedEmergencyId = null;
+    powerMode = "lights";
+    bridgeLowered = !isBlackoutLevel(); // Blackout starts with lights ON, bridge RAISED
+    floodgateOpen = true;
     stateManager.setState("playing");
+  }
+
+  function restartLevel() {
+    totalScore = levelStartScore;
+    campaignRescues = levelStartCampaignRescues;
+    campaignCorrect = levelStartCampaignCorrect;
+    campaignAttempts = levelStartCampaignAttempts;
+    startLevel(currentLevelIndex, true);
+  }
+
+  function resetAllGameData() {
+    currentLevelIndex = 0;
+    activeLevel = null;
+    totalScore = 0;
+    levelStartScore = 0;
+    levelScore = 0;
+    rescuedCount = 0;
+    failedCount = 0;
+    correctDispatches = 0;
+    totalDispatchAttempts = 0;
+    campaignRescues = 0;
+    campaignCorrect = 0;
+    campaignAttempts = 0;
+    levelStartCampaignRescues = 0;
+    levelStartCampaignCorrect = 0;
+    levelStartCampaignAttempts = 0;
+    gameOverReason = "";
+    teams = [];
+    pendingSpawns = [];
+    emergencies = [];
+    particles = [];
+    popups = [];
+    selectedTeamId = null;
+    selectedEmergencyId = null;
+    hoveredEmergencyId = null;
+    bridgeLowered = true;
+    floodgateOpen = true;
+    powerMode = "lights";
+  }
+
+  const VEHICLE_SPEED = 220; // pixels per second
+
+  function getSupplyCost(emergency) {
+    if (!emergency) return 0;
+    // Level 1 has no supply pressure; from Level 2 onward each dispatch costs severity
+    if (!activeLevel || activeLevel.id < 2) return 0;
+    return emergency.severity;
   }
 
   function dispatchTeamToEmergency(team, emergency) {
     if (!team || !emergency) return;
+    const cost = getSupplyCost(emergency);
+    suppliesLeft = Math.max(0, suppliesLeft - cost);
     team.targetEmergencyId = emergency.id;
     team.targetX = emergency.x;
     team.targetY = emergency.y;
+    team.waypoints = buildWaypoints(team.x, team.y, emergency.x, emergency.y);
     team.state = dist(team.x, team.y, emergency.x, emergency.y) <= 18 ? "working" : "moving";
     AudioFX.dispatch();
 
@@ -583,6 +674,93 @@
     if (nextIdle) {
       selectedTeamId = nextIdle.id;
     }
+  }
+
+  function getRequiredTeams(emergency) {
+    if (!emergency) return [];
+    if (Array.isArray(emergency.requiredTeams) && emergency.requiredTeams.length > 0) {
+      return emergency.requiredTeams;
+    }
+    return [emergency.meta.bestTeam];
+  }
+
+  function isEscalationLevel() {
+    return Boolean(activeLevel && activeLevel.switches && activeLevel.switches.escalation);
+  }
+
+  function tryDispatchTypeToEmergency(type, emergency) {
+    if (!emergency) return false;
+    const reqTypes = getRequiredTeams(emergency);
+    const spec = DATA.teamTypes[type];
+
+    // Wrong team type: cost 50 score, count failed attempt, and show which team(s) are needed
+    if (!reqTypes.includes(type)) {
+      const neededLabel = reqTypes
+        .map((rt) => (DATA.teamTypes[rt] ? DATA.teamTypes[rt].name.toUpperCase() : rt.toUpperCase()))
+        .join(" + ");
+      totalDispatchAttempts += 1;
+      totalScore = Math.max(0, totalScore - 50);
+      shakeTimer = 0.16;
+      AudioFX.fail();
+      addPopup(emergency.x, emergency.y - 24, `-50 • NEED ${neededLabel}`, "#f87171");
+      return false;
+    }
+
+    // Never send two teams of the same type to one emergency
+    const alreadyAssigned = teams.some(
+      (t) => t.targetEmergencyId === emergency.id && t.type === type
+    );
+    if (alreadyAssigned) {
+      AudioFX.click();
+      addPopup(
+        emergency.x,
+        emergency.y - 24,
+        `${spec ? spec.name : type} ALREADY SENT`,
+        "#facc15"
+      );
+      return false;
+    }
+
+    // Require a free (idle) team of the matching type
+    const freeUnit = teams.find((t) => t.type === type && t.state === "idle");
+    if (!freeUnit) {
+      AudioFX.click();
+      addPopup(
+        emergency.x,
+        emergency.y - 24,
+        `NO ${spec ? spec.name.toUpperCase() : type} FREE`,
+        "#facc15"
+      );
+      return false;
+    }
+
+    // Require sufficient supplies (from Level 2 onward, cost equals severity)
+    const cost = getSupplyCost(emergency);
+    if (cost > suppliesLeft) {
+      shakeTimer = 0.14;
+      AudioFX.fail();
+      addPopup(
+        emergency.x,
+        emergency.y - 24,
+        `NEED ${cost} SUPPLY (${suppliesLeft} LEFT)`,
+        "#f87171"
+      );
+      return false;
+    }
+
+    totalDispatchAttempts += 1;
+    correctDispatches += 1;
+    selectedTeamId = freeUnit.id;
+    dispatchTeamToEmergency(freeUnit, emergency);
+
+    // Clear selection only once all required teams have been assigned
+    const allDispatched = reqTypes.every((rt) =>
+      teams.some((t) => t.targetEmergencyId === emergency.id && t.type === rt)
+    );
+    if (allDispatched) {
+      selectedEmergencyId = null;
+    }
+    return true;
   }
 
   function recallTeamToHQ(team) {
