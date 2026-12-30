@@ -1,152 +1,54 @@
-window.RESCUE_DATA = {
-  // Layout bounds inside the 960x540 logical canvas
-  layout: {
-    topHudHeight: 52,
-    panelWidth: 224,
-    panelX: 736,
-    mapLeft: 12,
-    mapTop: 64,
-    mapRight: 724,
-    mapBottom: 528
-  },
+(function () {
+  "use strict";
 
-  // Headquarters located clearly at the bottom-left of the city map
-  hq: { x: 98, y: 458, label: "HEADQUARTERS" },
+  const SEVERITY_COUNTDOWNS = { 1: 25, 2: 20, 3: 16 };
+  const SEVERITY_WORK = { 1: 80, 2: 95, 3: 110 };
 
-  // Eight fixed emergency sites spread cleanly across the playable city map
-  // (none overlap the top HUD bar y<52, right command panel x>736, or HQ)
-  sites: [
-    { id: 1, name: "North Apartments", x: 132, y: 126 },
-    { id: 2, name: "Oakwood Park",     x: 368, y: 132 },
-    { id: 3, name: "East Plaza",       x: 616, y: 126 },
-    { id: 4, name: "Metro Station",    x: 244, y: 282 },
-    { id: 5, name: "Central Tower",    x: 472, y: 274 },
-    { id: 6, name: "East Depot",       x: 650, y: 298 },
-    { id: 7, name: "South Market",     x: 342, y: 450 },
-    { id: 8, name: "Industrial Plant", x: 604, y: 454 }
-  ],
-
-  // Static top-down city geometry inside the playable map area
-  city: {
-    roadsV: [
-      { x: 190, w: 34 },
-      { x: 416, w: 34 },
-      { x: 540, w: 28 }
-    ],
-    roadsH: [
-      { y: 196, h: 32 },
-      { y: 356, h: 32 }
-    ],
-    park: { x: 242, y: 78, w: 158, h: 102, label: "OAKWOOD PARK" },
-    blocks: [
-      // Top row
-      { x: 30,  y: 78,  w: 144, h: 102 },
-      { x: 468, y: 78,  w: 56,  h: 102 },
-      { x: 584, y: 78,  w: 122, h: 102 },
-      // Middle row
-      { x: 30,  y: 244, w: 144, h: 96 },
-      { x: 242, y: 244, w: 158, h: 96 },
-      { x: 468, y: 244, w: 56,  h: 96 },
-      { x: 584, y: 244, w: 122, h: 96 },
-      // Bottom row (left block reserved for Headquarters)
-      { x: 242, y: 404, w: 158, h: 106 },
-      { x: 468, y: 404, w: 56,  h: 106 },
-      { x: 584, y: 404, w: 122, h: 106 }
-    ]
-  },
-
-  teamTypes: {
-    fire: {
-      id: "fire",
-      name: "Fire",
-      short: "FIRE",
-      keyHint: "1",
-      color: "#ef4444",
-      glow: "rgba(239, 68, 68, 0.35)",
-      speed: 145,
-      baseWork: 18,
-      bonusTypes: { fire: 2.3, collapse: 1.35 }
-    },
-    medic: {
-      id: "medic",
-      name: "Medical",
-      short: "MED",
-      keyHint: "2",
-      color: "#f8fafc",
-      glow: "rgba(248, 250, 252, 0.32)",
-      speed: 165,
-      baseWork: 18,
-      bonusTypes: { medical: 2.4 }
-    },
-    heavy: {
-      id: "heavy",
-      name: "Rescue",
-      short: "RESCUE",
-      keyHint: "3",
-      color: "#3b82f6",
-      glow: "rgba(59, 130, 246, 0.35)",
-      speed: 125,
-      baseWork: 20,
-      bonusTypes: { hazmat: 2.4, collapse: 2.1 }
+  function makeEmergency(time, site, type, severity, requiredTeams) {
+    const em = {
+      time,
+      site, // 0..7 index into RESCUE_DATA.sites
+      type, // "fire" | "medical" | "collapse" | "hazmat"
+      severity, // 1 | 2 | 3
+      countdown: SEVERITY_COUNTDOWNS[severity],
+      work: SEVERITY_WORK[severity]
+    };
+    if (Array.isArray(requiredTeams) && requiredTeams.length > 0) {
+      em.requiredTeams = requiredTeams.slice();
     }
-  },
+    return em;
+  }
 
-  emergencyTypes: {
-    fire: {
-      id: "fire",
-      label: "Structure Fire",
-      short: "FIRE",
-      color: "#ff6b4a",
-      bestTeam: "fire"
-    },
-    medical: {
-      id: "medical",
-      label: "Medical Crisis",
-      short: "MED",
-      color: "#38bdf8",
-      bestTeam: "medic"
-    },
-    collapse: {
-      id: "collapse",
-      label: "Building Collapse",
-      short: "COLLAPSE",
-      color: "#f59e0b",
-      bestTeam: "heavy"
-    },
-    hazmat: {
-      id: "hazmat",
-      label: "Hazmat Leak",
-      short: "HAZMAT",
-      color: "#a3e635",
-      bestTeam: "heavy"
-    }
-  },
-
-  levels: [
+  const LEVELS = [
     {
       id: 1,
-      name: "Downtown First Response",
-      subtitle: "Match units to emergencies. Speed and priority matter.",
-      hq: { x: 98, y: 458 },
-      maxStability: 100,
-      failPenalty: 25,
+      name: "First Call",
+      timeLimit: 120,
+      rescueTarget: 4,
+      casualtyLimit: 3,
       teamCounts: { fire: 1, medic: 1, heavy: 1 },
+      supplyLimit: 99,
+      switches: {
+        hazmatEnabled: false,
+        criticalAlerts: true,
+        doubleSpawns: false,
+        fastTimers: false,
+        guidedHints: true
+      },
       emergencies: [
-        { time: 1.0,  siteIndex: 0, type: "fire",     work: 85, duration: 24, critical: false },
-        { time: 4.0,  siteIndex: 2, type: "medical",  work: 80, duration: 24, critical: false },
-        { time: 10.0, siteIndex: 6, type: "medical",  work: 85, duration: 23, critical: false },
-        { time: 14.0, siteIndex: 7, type: "fire",     work: 90, duration: 23, critical: false },
-        { time: 20.0, siteIndex: 1, type: "fire",     work: 95, duration: 22, critical: true },
-        { time: 23.0, siteIndex: 4, type: "collapse", work: 90, duration: 23, critical: false }
+        makeEmergency(1.0,  0, "fire",     1),
+        makeEmergency(14.0, 2, "medical",  1),
+        makeEmergency(27.0, 6, "collapse", 2),
+        makeEmergency(38.0, 4, "fire",     3),
+        makeEmergency(39.0, 1, "medical",  1)
       ]
     },
     {
       id: 2,
-      name: "Industrial District",
-      subtitle: "Watch hazmat leaks and prioritize short-timer calls.",
-      hq: { x: 98, y: 458 },
-      maxStability: 100,
-      failPenalty: 25,
+      name: "River Divide",
+      timeLimit: 95,
+      rescueTarget: 7,
+      casualtyLimit: 3,
       teamCounts: { fire: 1, medic: 1, heavy: 1 },
       emergencies: [
         { time: 1.0,  siteIndex: 7, type: "hazmat",   work: 95,  duration: 25, critical: false },
