@@ -2044,7 +2044,7 @@
     ctx.fillStyle = "#0b1c36";
     drawRoundedRect(innerX, boxY, innerW, boxH, 7);
     ctx.fill();
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.2)";
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
     ctx.lineWidth = 1;
     ctx.stroke();
 
@@ -2055,15 +2055,54 @@
 
     ctx.textAlign = "left";
     if (selEm) {
-      ctx.fillStyle = selEm.meta.color;
+      const sevColor = getSeverityColor(selEm.severity);
+      const reqTypes = getRequiredTeams(selEm);
+      const reqLabel = reqTypes
+        .map((rt) => {
+          const tt = DATA.teamTypes[rt];
+          return tt ? `${tt.short}[${tt.keyHint}]` : rt;
+        })
+        .join("+");
+      const reqPrimaryColor =
+        reqTypes.length === 1 && DATA.teamTypes[reqTypes[0]]
+          ? DATA.teamTypes[reqTypes[0]].color
+          : "#facc15";
+      const secsLabel = selEm.stabilized
+        ? `${Math.max(0, Math.ceil(selEm.timeLeft))}s (HOLD)`
+        : `${Math.max(0, Math.ceil(selEm.timeLeft))}s`;
+
+      ctx.fillStyle = "#f8fafc";
       ctx.font = "bold 11px Segoe UI, sans-serif";
-      ctx.fillText(selEm.meta.label.toUpperCase(), innerX + 10, boxY + 22);
-      ctx.fillStyle = "#cbd5e1";
-      ctx.font = "11px Segoe UI, sans-serif";
-      ctx.fillText(selEm.siteName || `Site ${selEm.siteId}`, innerX + 10, boxY + 40);
-      ctx.fillStyle = selEm.timeLeft < 8 ? "#f87171" : "#facc15";
-      ctx.font = "bold 11px Segoe UI, sans-serif";
-      ctx.fillText(`Time Left: ${Math.ceil(selEm.timeLeft)}s`, innerX + 10, boxY + 58);
+      ctx.fillText(selEm.meta.label.toUpperCase(), innerX + 10, boxY + 18);
+
+      const supplyCost = getSupplyCost(selEm);
+      const supplyText =
+        supplyCost === 0
+          ? "Free (L1)"
+          : reqTypes.length > 1
+          ? `${supplyCost}/team (×${reqTypes.length})`
+          : `${supplyCost} Supply`;
+      const supplyColor = supplyCost > suppliesLeft ? "#f87171" : "#7dd3fc";
+
+      const rows = [
+        { k: "Site:", v: selEm.siteName || `S${selEm.siteId}`, c: "#cbd5e1" },
+        { k: "Severity:", v: `Level ${selEm.severity}`, c: sevColor },
+        { k: "Seconds Left:", v: secsLabel, c: selEm.stabilized ? "#4ade80" : selEm.timeLeft <= 6 ? "#f87171" : "#f8fafc" },
+        { k: "Teams Req.:", v: reqLabel, c: reqPrimaryColor },
+        { k: "Supply Cost:", v: supplyText, c: supplyColor }
+      ];
+      rows.forEach((row, i) => {
+        const ry = boxY + 37 + i * 17;
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "10px Segoe UI, sans-serif";
+        ctx.fillText(row.k, innerX + 10, ry);
+        ctx.textAlign = "right";
+        ctx.fillStyle = row.c;
+        ctx.font = "bold 10px Segoe UI, sans-serif";
+        ctx.fillText(row.v, innerX + innerW - 10, ry);
+      });
+      ctx.textAlign = "left";
 
       const quickBtns = [
         { type: "fire", label: "1:FIRE" },
@@ -2077,7 +2116,7 @@
         drawButton({
           id: `dispatch-${qb.type}`,
           x: bx,
-          y: boxY + 74,
+          y: boxY + 122,
           w: bw,
           h: 32,
           label: qb.label,
@@ -2086,36 +2125,154 @@
           radius: 5,
           disabled: !interactive || avail.length === 0,
           onClick: () => {
-            const chosen = avail[0];
-            if (chosen) {
-              selectedTeamId = chosen.id;
-              dispatchTeamToEmergency(chosen, selEm);
-              selectedEmergencyId = null;
-            }
+            tryDispatchTypeToEmergency(qb.type, selEm);
           }
         });
       });
     } else {
       ctx.fillStyle = "#7dd3fc";
       ctx.font = "bold 11px Segoe UI, sans-serif";
-      ctx.fillText("DISPATCH ORDER", innerX + 10, boxY + 24);
+      ctx.fillText("EMERGENCY INFO", innerX + 10, boxY + 26);
       ctx.fillStyle = "#94a3b8";
       ctx.font = "11px Segoe UI, sans-serif";
-      ctx.fillText("Click an emergency site", innerX + 10, boxY + 46);
-      ctx.fillText("on the map, then press:", innerX + 10, boxY + 62);
+      ctx.fillText("Click an emergency site", innerX + 10, boxY + 52);
+      ctx.fillText("to view details & dispatch:", innerX + 10, boxY + 70);
       ctx.fillStyle = "#e2e8f0";
       ctx.font = "bold 11px Segoe UI, sans-serif";
-      ctx.fillText("1 Fire  •  2 Med  •  3 Rescue", innerX + 10, boxY + 86);
+      ctx.fillText("1 Fire  •  2 Med  •  3 Rescue", innerX + 10, boxY + 102);
       ctx.fillStyle = "#64748b";
       ctx.font = "10px Segoe UI, sans-serif";
-      ctx.fillText("8 fixed city sites active", innerX + 10, boxY + 106);
+      ctx.fillText("Click empty map to deselect", innerX + 10, boxY + 132);
+    }
+
+    // Optional Power [E], Bridge [Q] & Floodgate [W] switches
+    if (isBlackoutLevel() && isFloodLevel()) {
+      drawButton({
+        id: "powerSwitchBtn",
+        x: innerX,
+        y: HEIGHT - 120,
+        w: innerW,
+        h: 22,
+        label: powerMode === "lights" ? "POWER [E]: LIGHTS ON" : "POWER [E]: BRIDGE ON",
+        variant: powerMode === "lights" ? "primary" : "secondary",
+        fontSize: 9.5,
+        radius: 4,
+        disabled: !interactive,
+        onClick: () => togglePowerMode()
+      });
+      drawButton({
+        id: "bridgeSwitchBtn",
+        x: innerX,
+        y: HEIGHT - 95,
+        w: innerW,
+        h: 22,
+        label:
+          powerMode !== "bridge"
+            ? "BRIDGE [Q]: NO POWER"
+            : bridgeLowered
+            ? "BRIDGE [Q]: LOWERED"
+            : "BRIDGE [Q]: RAISED",
+        variant: powerMode !== "bridge" ? "danger" : bridgeLowered ? "primary" : "danger",
+        fontSize: 9.5,
+        radius: 4,
+        disabled: !interactive,
+        onClick: () => toggleBridge()
+      });
+      drawButton({
+        id: "floodgateSwitchBtn",
+        x: innerX,
+        y: HEIGHT - 70,
+        w: innerW,
+        h: 22,
+        label: floodgateOpen ? "GATE [W]: OPEN" : "GATE [W]: CLOSED",
+        variant: floodgateOpen ? "secondary" : "danger",
+        fontSize: 9.5,
+        radius: 4,
+        disabled: !interactive,
+        onClick: () => toggleFloodgate()
+      });
+    } else if (isBlackoutLevel()) {
+      drawButton({
+        id: "powerSwitchBtn",
+        x: innerX,
+        y: HEIGHT - 102,
+        w: innerW,
+        h: 25,
+        label: powerMode === "lights" ? "POWER [E]: LIGHTS ON" : "POWER [E]: BRIDGE ON",
+        variant: powerMode === "lights" ? "primary" : "secondary",
+        fontSize: 10,
+        radius: 5,
+        disabled: !interactive,
+        onClick: () => togglePowerMode()
+      });
+      drawButton({
+        id: "bridgeSwitchBtn",
+        x: innerX,
+        y: HEIGHT - 73,
+        w: innerW,
+        h: 25,
+        label:
+          powerMode !== "bridge"
+            ? "BRIDGE [Q]: NO POWER"
+            : bridgeLowered
+            ? "BRIDGE [Q]: LOWERED"
+            : "BRIDGE [Q]: RAISED",
+        variant: powerMode !== "bridge" ? "danger" : bridgeLowered ? "primary" : "danger",
+        fontSize: 10,
+        radius: 5,
+        disabled: !interactive,
+        onClick: () => toggleBridge()
+      });
+    } else if (isFloodLevel()) {
+      drawButton({
+        id: "bridgeSwitchBtn",
+        x: innerX,
+        y: HEIGHT - 102,
+        w: innerW,
+        h: 25,
+        label: bridgeLowered ? "BRIDGE [Q]: LOWERED" : "BRIDGE [Q]: RAISED",
+        variant: bridgeLowered ? "primary" : "danger",
+        fontSize: 10,
+        radius: 5,
+        disabled: !interactive,
+        onClick: () => toggleBridge()
+      });
+      drawButton({
+        id: "floodgateSwitchBtn",
+        x: innerX,
+        y: HEIGHT - 73,
+        w: innerW,
+        h: 25,
+        label: floodgateOpen ? "FLOODGATE [W]: OPEN" : "FLOODGATE [W]: CLOSED",
+        variant: floodgateOpen ? "secondary" : "danger",
+        fontSize: 10,
+        radius: 5,
+        disabled: !interactive,
+        onClick: () => toggleFloodgate()
+      });
+    } else if (isRiverLevel()) {
+      drawButton({
+        id: "bridgeSwitchBtn",
+        x: innerX,
+        y: HEIGHT - 76,
+        w: innerW,
+        h: 30,
+        label: bridgeLowered ? "BRIDGE [Q]: LOWERED" : "BRIDGE [Q]: RAISED",
+        variant: bridgeLowered ? "primary" : "danger",
+        fontSize: 10.5,
+        radius: 6,
+        disabled: !interactive,
+        onClick: () => toggleBridge()
+      });
     }
 
     // Bottom shortcuts footer inside the command panel
     ctx.textAlign = "left";
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "bold 10px Segoe UI, sans-serif";
+    ctx.fillText(`Accuracy: ${getAccuracyPercent()}% (${correctDispatches}/${totalDispatchAttempts})`, innerX, HEIGHT - 34);
     ctx.fillStyle = "#64748b";
     ctx.font = "10px Segoe UI, sans-serif";
-    ctx.fillText("Red short-timer calls first", innerX, HEIGHT - 34);
     ctx.fillText("P: Pause  •  R: Restart  •  M: Mute", innerX, HEIGHT - 18);
   }
 
@@ -2145,7 +2302,7 @@
     ctx.fillText(subtitle, WIDTH / 2, cy + 74);
 
     stats.forEach((st, i) => {
-      const sy = cy + 114 + i * 26;
+      const sy = cy + 106 + i * 23;
       ctx.textAlign = "left";
       ctx.fillStyle = "#94a3b8";
       ctx.font = "14px Segoe UI, sans-serif";
@@ -2418,17 +2575,139 @@
     });
   }
 
+  function checkWinLossConditions() {
+    // 1. Complete level as soon as the rescue target is reached
+    if (rescuedCount >= rescueTarget) {
+      const timeBonus = Math.round(timeRemaining * 5);
+      levelScore += timeBonus;
+      totalScore += timeBonus;
+      campaignRescues += rescuedCount;
+      campaignCorrect += correctDispatches;
+      campaignAttempts += totalDispatchAttempts;
+      AudioFX.win();
+      stateManager.setState(currentLevelIndex < LEVELS.length - 1 ? "levelcomplete" : "win");
+      return true;
+    }
+
+    // 2. Lose if casualties reach the limit
+    if (failedCount >= casualtyLimit) {
+      gameOverReason = `Casualty limit reached (${failedCount}/${casualtyLimit})`;
+      AudioFX.gameOver();
+      stateManager.setState("gameover");
+      return true;
+    }
+
+    // 3. Lose if time ends before reaching the target
+    if (timeRemaining <= 0) {
+      gameOverReason = `Time ran out (${rescuedCount}/${rescueTarget} rescued)`;
+      AudioFX.gameOver();
+      stateManager.setState("gameover");
+      return true;
+    }
+
+    // 4. Lose if supplies run out (or cannot afford enough remaining calls) with target impossible
+    if (activeLevel && activeLevel.id >= 2) {
+      let activeCompleteAssigned = 0;
+      let partialExtraCost = 0;
+      const fullyAssignedIds = new Set();
+      const partialIds = new Set();
+
+      for (const em of emergencies) {
+        if (em.resolved) continue;
+        const req = getRequiredTeams(em);
+        const missing = req.filter(
+          (rt) =>
+            !teams.some(
+              (t) =>
+                (t.state === "moving" || t.state === "working") &&
+                t.targetEmergencyId === em.id &&
+                t.type === rt
+            )
+        );
+        if (missing.length === 0) {
+          activeCompleteAssigned += 1;
+          fullyAssignedIds.add(em.id);
+        } else if (missing.length < req.length) {
+          partialIds.add(em.id);
+          partialExtraCost += missing.length * em.severity;
+        }
+      }
+
+      const needed = rescueTarget - rescuedCount - activeCompleteAssigned;
+      if (needed > 0) {
+        const remainingCosts = [];
+        for (const em of emergencies) {
+          if (em.resolved || fullyAssignedIds.has(em.id)) continue;
+          const req = getRequiredTeams(em);
+          if (partialIds.has(em.id)) {
+            const missingCount = req.filter(
+              (rt) =>
+                !teams.some(
+                  (t) =>
+                    (t.state === "moving" || t.state === "working") &&
+                    t.targetEmergencyId === em.id &&
+                    t.type === rt
+                )
+            ).length;
+            remainingCosts.push(missingCount * em.severity);
+          } else {
+            remainingCosts.push(req.length * em.severity);
+          }
+        }
+        for (const sp of pendingSpawns) {
+          const teamCount = sp.requiredTeams ? sp.requiredTeams.length : 1;
+          remainingCosts.push(teamCount * sp.severity);
+        }
+        remainingCosts.sort((a, b) => a - b);
+        let affordable = 0;
+        let budget = suppliesLeft;
+        for (const c of remainingCosts) {
+          if (c <= budget) {
+            budget -= c;
+            affordable += 1;
+          } else {
+            break;
+          }
+        }
+        if (affordable < needed) {
+          gameOverReason = "Not enough supplies left to reach rescue target";
+          AudioFX.gameOver();
+          stateManager.setState("gameover");
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
   // 3. PLAYING
   function updatePlaying(dt) {
     updateEffects(dt);
 
-    const lvl = LEVELS[currentLevelIndex];
+    const lvl = activeLevel || LEVELS[currentLevelIndex];
     levelTime += dt;
+    timeRemaining = Math.max(0, timeRemaining - dt);
 
-    // Spawn scheduled emergencies at one of the 8 fixed city sites
-    while (pendingSpawns.length > 0 && pendingSpawns[0].time <= levelTime) {
-      const next = pendingSpawns.shift();
-      const site = SITES[next.siteIndex] || SITES[0];
+    if (checkWinLossConditions()) {
+      return;
+    }
+
+    // Spawn scheduled emergencies at their times; never place two on one site
+    // (if a site is occupied, delay that emergency until the site is free)
+    for (let i = 0; i < pendingSpawns.length; ) {
+      const next = pendingSpawns[i];
+      if (next.time > levelTime) {
+        break; // pendingSpawns is sorted by scheduled time
+      }
+      const site = SITES[next.site] || SITES[0];
+      const occupied = emergencies.some((e) => e.siteId === site.id);
+      if (occupied) {
+        i += 1; // keep queued and check later schedules on free sites
+        continue;
+      }
+
+      pendingSpawns.splice(i, 1);
       emergencies.push({
         id: next.id,
         siteId: site.id,
@@ -2437,7 +2716,10 @@
         y: site.y,
         type: next.type,
         meta: DATA.emergencyTypes[next.type],
-        work: next.work,
+        severity: next.severity,
+        requiredTeams: next.requiredTeams ? next.requiredTeams.slice() : null,
+        waitTime: 0,
+        work: 3 * next.severity, // 3 seconds multiplied by severity
         progress: 0,
         duration: next.duration,
         timeLeft: next.duration,
