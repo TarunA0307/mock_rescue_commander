@@ -1597,17 +1597,23 @@
 
       // Rescue progress bar underneath while working or progressed
       const progRatio = clamp(em.progress / em.work, 0, 1);
-      if (progRatio > 0) {
+      if (hasCorrectTeam || progRatio > 0) {
+        const barW = 46;
+        const barX = em.x - barW / 2;
         ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
-        ctx.fillRect(barX, em.y + 28, barW, 5);
+        ctx.fillRect(barX, em.y + 42, barW, 6);
         ctx.fillStyle = "#4ade80";
-        ctx.fillRect(barX, em.y + 28, barW * progRatio, 5);
+        ctx.fillRect(barX, em.y + 42, barW * progRatio, 6);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(barX, em.y + 42, barW, 6);
       }
       ctx.restore();
     }
   }
 
   function drawTeams() {
+    const flashOn = Math.floor(levelTime * 8) % 2 === 0;
     for (const team of teams) {
       const isSelected = team.id === selectedTeamId;
       ctx.save();
@@ -1615,34 +1621,84 @@
 
       if (isSelected) {
         ctx.beginPath();
-        ctx.arc(0, 0, 19, 0, Math.PI * 2);
+        ctx.arc(0, 0, 17, 0, Math.PI * 2);
         ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.8;
         ctx.stroke();
       }
 
+      // Soft glow
       ctx.beginPath();
-      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.arc(0, 0, 13, 0, Math.PI * 2);
       ctx.fillStyle = team.spec.glow;
       ctx.fill();
 
+      // Rotate vehicle along direction of travel
       ctx.rotate(team.angle);
+
+      // Tires
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(-7, -8, 5, 3);
+      ctx.fillRect(3, -8, 5, 3);
+      ctx.fillRect(-7, 5, 5, 3);
+      ctx.fillRect(3, 5, 5, 3);
+
+      // Vehicle chassis
       ctx.fillStyle = team.spec.color;
-      drawRoundedRect(-10, -7, 20, 14, 4);
+      drawRoundedRect(-10, -6.5, 20, 13, 3.5);
       ctx.fill();
       ctx.strokeStyle = "#081124";
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(6, -3, 3, 6);
-      ctx.restore();
+      // Windshield
+      ctx.fillStyle = "#0e2240";
+      ctx.fillRect(3, -4.5, 4, 9);
 
+      // Headlights
+      ctx.fillStyle = "#fef08a";
+      ctx.fillRect(8.5, -4.5, 2, 2.5);
+      ctx.fillRect(8.5, 2, 2, 2.5);
+
+      // Flashing dual roof strobe lights while travelling or working
+      if (team.state === "moving" || team.state === "working") {
+        const primaryLight = flashOn ? "#ef4444" : team.type === "medic" ? "#ffffff" : "#38bdf8";
+        const secondaryLight = flashOn ? (team.type === "medic" ? "#ffffff" : "#38bdf8") : "#ef4444";
+
+        ctx.save();
+        ctx.globalAlpha = 0.45;
+        ctx.fillStyle = primaryLight;
+        ctx.beginPath();
+        ctx.arc(-2, -3.5, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = secondaryLight;
+        ctx.beginPath();
+        ctx.arc(-2, 3.5, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.fillStyle = primaryLight;
+        ctx.beginPath();
+        ctx.arc(-2, -3, 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = secondaryLight;
+        ctx.beginPath();
+        ctx.arc(-2, 3, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawSmokeParticles() {
+    for (const p of particles) {
+      if (p.kind !== "smoke") continue;
       ctx.save();
-      ctx.fillStyle = "#e2e8f0";
-      ctx.font = "bold 10px Segoe UI, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(`${team.id}`, team.x, team.y - 16);
+      ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1) * 0.48;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
   }
