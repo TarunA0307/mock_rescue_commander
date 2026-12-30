@@ -768,7 +768,8 @@
     team.targetEmergencyId = null;
     team.targetX = team.homeX;
     team.targetY = team.homeY;
-    team.state = dist(team.x, team.y, team.homeX, team.homeY) > 6 ? "moving" : "idle";
+    team.waypoints = buildWaypoints(team.x, team.y, team.homeX, team.homeY);
+    team.state = dist(team.x, team.y, team.homeX, team.homeY) > 6 ? "returning" : "idle";
     AudioFX.dispatch();
   }
 
@@ -777,18 +778,30 @@
     team.targetEmergencyId = null;
     team.targetX = clamp(x, MAP_LEFT + 18, MAP_RIGHT - 18);
     team.targetY = clamp(y, MAP_TOP + 18, MAP_BOTTOM - 18);
+    team.waypoints = buildWaypoints(team.x, team.y, team.targetX, team.targetY);
     team.state = "moving";
     AudioFX.dispatch();
+  }
+
+  function findNearestEmergency(px, py, maxDist) {
+    let best = null;
+    let bestDist = maxDist;
+    for (const em of emergencies) {
+      const d = dist(px, py, em.x, em.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = em;
+      }
+    }
+    return best;
   }
 
   function refreshHoveredEmergency() {
     hoveredEmergencyId = null;
     if (stateManager.current !== "playing" || !pointer.inside) return;
-    for (const em of emergencies) {
-      if (dist(pointer.x, pointer.y, em.x, em.y) <= 24) {
-        hoveredEmergencyId = em.id;
-        break;
-      }
+    const nearest = findNearestEmergency(pointer.x, pointer.y, 28);
+    if (nearest) {
+      hoveredEmergencyId = nearest.id;
     }
   }
 
@@ -828,16 +841,106 @@
 
     drawMap();
     drawDispatchLines();
-    drawEmergencies();
+    drawSmokeParticles();
     drawTeams();
-    drawParticlesAndPopups();
+    drawEmergencies(); // Always on top of smoke & vehicles
+    drawBurstParticlesAndPopups();
+    drawGuidedHint();
     drawTopHUD(stateManager.current === "playing");
     drawCommandPanel(stateManager.current === "playing");
     ctx.restore();
   }
 
+  function getGuidedHintText() {
+    if (!activeLevel || !activeLevel.switches) {
+      return null;
+    }
+    if (activeLevel.switches.blackout && activeLevel.switches.floodAlert) {
+      const pTxt = powerMode === "lights" ? "LIGHTS" : "BRIDGE";
+      const bTxt = bridgeLowered ? "OPEN" : "RAISED";
+      const gTxt = floodgateOpen ? "OPEN" : "CLOSED";
+      return `Power [E]: ${pTxt} • Bridge [Q]: ${bTxt} • Gate [W]: ${gTxt} • Sev1/2 rise after 12s!`;
+    }
+    if (activeLevel.switches.blackout) {
+      return powerMode === "lights"
+        ? "Power [E]: LIGHTS ON (Bridge RAISED) — click E to power bridge."
+        : "Power [E]: BRIDGE ON (Lights OFF — click emergency to reveal info!).";
+    }
+    if (activeLevel.switches.floodAlert) {
+      return floodgateOpen
+        ? "Gate [W]: OPEN (lower roads 0.5× speed) • Bridge [Q]: " + (bridgeLowered ? "LOWERED" : "RAISED")
+        : "Gate [W]: CLOSED (park flooded — faster timers nearby!) • Bridge [Q]: " + (bridgeLowered ? "LOWERED" : "RAISED");
+    }
+    if (activeLevel.switches.riverDivide) {
+      return bridgeLowered
+        ? "Bridge [Q]: LOWERED — short crossing. Click or press Q to raise."
+        : "Bridge [Q]: RAISED — vehicles take the long north detour!";
+    }
+    if (!activeLevel.switches.guidedHints) {
+      return null;
+    }
+    if (emergencies.length === 0) {
+      return "Stand by — first emergency call incoming...";
+    }
+
+    const selEm =
+      selectedEmergencyId !== null
+        ? emergencies.find((e) => e.id === selectedEmergencyId)
+        : null;
+    const anyTeamEnRouteOrWorking = teams.some(
+      (t) => t.state === "moving" || t.state === "working"
+    );
+
+    // Step 4: Two cases with different severities — compare severity & time
+    if (emergencies.length >= 2) {
+      const sevs = new Set(emergencies.map((e) => e.severity));
+      if (sevs.size >= 2 && !selEm) {
+        return "Compare severity & time — save the RED short-timer case first!";
+      }
+    }
+
+    // Step 3: Team dispatched — watch arrival & work bar
+    if (anyTeamEnRouteOrWorking && !selEm) {
+      return "Watch arrival — countdown stops once the matching team works!";
+    }
+
+    // Step 2: Emergency selected — choose matching team
+    if (selEm) {
+      const req = DATA.teamTypes[selEm.meta.bestTeam];
+      if (req) {
+        return `Choose the matching team: press ${req.keyHint} for ${req.name}!`;
+      }
+    }
+
+    // Step 1: Click the emergency
+    return "Click the emergency site on the city map to inspect it.";
+  }
+
+  function drawGuidedHint() {
+    if (stateManager.current !== "playing") return;
+    const hint = getGuidedHintText();
+    if (!hint) return;
+
+    const centerX = (MAP_LEFT + MAP_RIGHT) / 2;
+    const y = MAP_TOP + 8;
+    ctx.save();
+    ctx.font = "bold 12px Segoe UI, sans-serif";
+    const tw = Math.min(MAP_RIGHT - MAP_LEFT - 24, ctx.measureText(hint).width + 32);
+    ctx.fillStyle = "rgba(7, 19, 38, 0.92)";
+    drawRoundedRect(centerX - tw / 2, y, tw, 26, 13);
+    ctx.fill();
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#e0f2fe";
+    ctx.fillText(hint, centerX, y + 17, tw - 16);
+    ctx.restore();
+  }
+
   function drawMap() {
-    const lvl = LEVELS[currentLevelIndex];
+    const lvl = activeLevel || LEVELS[currentLevelIndex];
 
     // Grass / city base inside playable map area
     ctx.fillStyle = "#0e223d";
@@ -859,7 +962,7 @@
       ctx.stroke();
     }
 
-    // 1. Roads (asphalt)
+    // 1. Roads (textured asphalt)
     ctx.fillStyle = "#1c2838";
     for (const r of CITY.roadsV) {
       ctx.fillRect(r.x, MAP_TOP, r.w, MAP_BOTTOM - MAP_TOP);
@@ -868,8 +971,23 @@
       ctx.fillRect(MAP_LEFT, r.y, MAP_RIGHT - MAP_LEFT, r.h);
     }
 
+    // Subtle deterministic asphalt grain texture (zero per-frame allocations/flicker)
+    ctx.fillStyle = "rgba(255, 255, 255, 0.045)";
+    for (const r of CITY.roadsV) {
+      for (let gy = MAP_TOP + 6; gy < MAP_BOTTOM; gy += 16) {
+        const ox = ((gy * 7) % (r.w - 8)) + 4;
+        ctx.fillRect(r.x + ox, gy, 2, 2);
+      }
+    }
+    for (const r of CITY.roadsH) {
+      for (let gx = MAP_LEFT + 6; gx < MAP_RIGHT; gx += 16) {
+        const oy = ((gx * 5) % (r.h - 8)) + 4;
+        ctx.fillRect(gx, r.y + oy, 2, 2);
+      }
+    }
+
     // Road curb highlights
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
     ctx.lineWidth = 1;
     for (const r of CITY.roadsV) {
       ctx.beginPath();
@@ -908,10 +1026,10 @@
     ctx.setLineDash([]);
     ctx.restore();
 
-    // Intersection patches (clean crossing look)
-    ctx.fillStyle = "#223044";
+    // Intersection patches & subtle crosswalk stripes
     for (const rv of CITY.roadsV) {
       for (const rh of CITY.roadsH) {
+        ctx.fillStyle = "#223044";
         ctx.fillRect(rv.x + 1, rh.y + 1, rv.w - 2, rh.h - 2);
       }
     }
