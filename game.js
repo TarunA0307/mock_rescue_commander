@@ -1703,8 +1703,9 @@
     }
   }
 
-  function drawParticlesAndPopups() {
+  function drawBurstParticlesAndPopups() {
     for (const p of particles) {
+      if (p.kind === "smoke") continue;
       ctx.save();
       ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
       ctx.fillStyle = p.color;
@@ -1715,18 +1716,30 @@
     }
 
     for (const pop of popups) {
+      const alpha = clamp(pop.life / pop.maxLife, 0, 1);
       ctx.save();
-      ctx.globalAlpha = clamp(pop.life / pop.maxLife, 0, 1);
-      ctx.font = "bold 12px Segoe UI, sans-serif";
+      ctx.globalAlpha = alpha;
+      ctx.font = "bold 11.5px Segoe UI, sans-serif";
+      const tw = ctx.measureText(pop.text).width + 14;
+      const px = clamp(pop.x, MAP_LEFT + tw / 2 + 4, MAP_RIGHT - tw / 2 - 4);
+      const py = pop.y;
+
+      ctx.fillStyle = "rgba(7, 19, 38, 0.9)";
+      drawRoundedRect(px - tw / 2, py - 12, tw, 18, 5);
+      ctx.fill();
+      ctx.strokeStyle = pop.color;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
       ctx.textAlign = "center";
       ctx.fillStyle = pop.color;
-      ctx.fillText(pop.text, pop.x, pop.y);
+      ctx.fillText(pop.text, px, py + 1);
       ctx.restore();
     }
   }
 
   function drawTopHUD(interactive) {
-    const lvl = LEVELS[currentLevelIndex];
+    const lvl = activeLevel || LEVELS[currentLevelIndex];
     ctx.fillStyle = "#071326";
     ctx.fillRect(0, 0, WIDTH, HUD_H);
     ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
@@ -1736,58 +1749,92 @@
     ctx.lineTo(WIDTH, HUD_H);
     ctx.stroke();
 
-    ctx.fillStyle = "#38bdf8";
-    ctx.font = "bold 11px Segoe UI, sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText(`LEVEL ${lvl.id}/5`, 16, 20);
+    // Helper for crisp non-overlapping metric columns
+    function drawMetric(x, w, label, value, valueColor, highlightDanger) {
+      if (highlightDanger) {
+        ctx.fillStyle = "rgba(239, 68, 68, 0.16)";
+        drawRoundedRect(x - 4, 6, w + 4, HUD_H - 12, 5);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(239, 68, 68, 0.55)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      ctx.textAlign = "left";
+      ctx.fillStyle = highlightDanger ? "#f87171" : "#94a3b8";
+      ctx.font = "bold 9.5px Segoe UI, sans-serif";
+      ctx.fillText(label, x, 19, w);
 
-    ctx.fillStyle = "#f1f5f9";
-    ctx.font = "bold 14px Segoe UI, sans-serif";
-    ctx.fillText(lvl.name, 16, 39);
-
-    const stabRatio = clamp(stability / maxStability, 0, 1);
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "bold 11px Segoe UI, sans-serif";
-    ctx.fillText(`CITY STABILITY: ${Math.round(stability)}%`, 285, 20);
-    ctx.fillStyle = "#1e293b";
-    drawRoundedRect(285, 27, 190, 12, 4);
-    ctx.fill();
-    ctx.fillStyle = stabRatio > 0.5 ? "#4ade80" : stabRatio > 0.25 ? "#facc15" : "#ef4444";
-    if (stabRatio > 0) {
-      drawRoundedRect(285, 27, 190 * stabRatio, 12, 4);
-      ctx.fill();
+      ctx.fillStyle = valueColor;
+      ctx.font = "bold 14px Segoe UI, sans-serif";
+      ctx.fillText(value, x, 38, w);
     }
 
-    const remaining = pendingSpawns.length + emergencies.length;
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "bold 11px Segoe UI, sans-serif";
-    ctx.fillText("CALLS LEFT", 510, 20);
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 15px Segoe UI, sans-serif";
-    ctx.fillText(`${remaining}`, 510, 39);
-
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "bold 11px Segoe UI, sans-serif";
-    ctx.fillText("SCORE", 605, 20);
+    // 1. Level out of 5 & level name
+    ctx.textAlign = "left";
     ctx.fillStyle = "#38bdf8";
-    ctx.font = "bold 15px Segoe UI, sans-serif";
-    ctx.fillText(`${totalScore}`, 605, 39);
+    ctx.font = "bold 10px Segoe UI, sans-serif";
+    ctx.fillText(`LEVEL ${lvl.id} / 5`, 12, 19, 142);
 
+    ctx.fillStyle = "#f1f5f9";
+    ctx.font = "bold 12px Segoe UI, sans-serif";
+    ctx.fillText(lvl.name, 12, 38, 144);
+
+    // Subtle divider
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
+    ctx.beginPath();
+    ctx.moveTo(164, 10);
+    ctx.lineTo(164, HUD_H - 10);
+    ctx.stroke();
+
+    // 2. Metrics (non-overlapping fixed columns)
+    drawMetric(174, 62, "SCORE", `${totalScore}`, "#38bdf8", false);
+    drawMetric(
+      244,
+      54,
+      "TIME",
+      `${Math.ceil(timeRemaining)}s`,
+      timeRemaining <= 15 ? "#f87171" : "#f8fafc",
+      false
+    );
+    drawMetric(306, 68, "RESCUES", `${rescuedCount}/${rescueTarget}`, "#4ade80", false);
+
+    // Turn casualties red when only one more would lose the level
+    const oneCasualtyLeft = failedCount >= casualtyLimit - 1;
+    drawMetric(
+      384,
+      86,
+      "CASUALTIES",
+      `${failedCount}/${casualtyLimit}`,
+      oneCasualtyLeft ? "#ef4444" : "#f8fafc",
+      oneCasualtyLeft
+    );
+
+    drawMetric(482, 72, "SUPPLIES", `${suppliesLeft}`, "#7dd3fc", false);
+    drawMetric(564, 78, "ACCURACY", `${getAccuracyPercent()}%`, "#e2e8f0", false);
+
+    // Divider before buttons
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
+    ctx.beginPath();
+    ctx.moveTo(652, 10);
+    ctx.lineTo(652, HUD_H - 10);
+    ctx.stroke();
+
+    // 3. Action buttons
     drawButton({
       id: "pauseBtn",
-      x: 735,
+      x: 664,
       y: 12,
       w: 66,
       h: 28,
       label: stateManager.current === "paused" ? "RESUME" : "PAUSE",
-      fontSize: 11,
+      fontSize: 10.5,
       radius: 5,
       disabled: !interactive,
       onClick: () => stateManager.setState("paused")
     });
     drawButton({
       id: "muteBtn",
-      x: 808,
+      x: 738,
       y: 12,
       w: 64,
       h: 28,
