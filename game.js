@@ -2904,50 +2904,57 @@
         const priorityBonus = lowerWaiting ? 200 : 0;
         const gained = baseScore + timeBonus + priorityBonus;
 
-      if (em.progress >= em.work) {
-        const bonus = Math.round(em.timeLeft * 6) + (em.critical ? 120 : 0);
-        const gained = 100 + Math.max(0, bonus);
         levelScore += gained;
         totalScore += gained;
         rescuedCount += 1;
         if (selectedEmergencyId === em.id) selectedEmergencyId = null;
 
         for (const w of workers) {
-          w.state = "idle";
           w.targetEmergencyId = null;
-          w.targetX = null;
-          w.targetY = null;
+          w.targetX = w.homeX;
+          w.targetY = w.homeY;
+          w.waypoints = buildWaypoints(w.x, w.y, w.homeX, w.homeY);
+          w.state = "returning";
         }
 
         addParticles(em.x, em.y, em.meta.color, 18);
-        addPopup(em.x, em.y - 16, `+${gained} RESCUED`, "#4ade80");
+        if (priorityBonus > 0) {
+          addPopup(em.x, em.y - 16, `+${gained} PRIORITY!`, "#facc15");
+          addPopup(em.x, em.y - 32, `+200 SEV-3 BONUS`, "#4ade80");
+        } else {
+          addPopup(em.x, em.y - 16, `+${gained}`, "#4ade80");
+        }
         AudioFX.rescue();
         emergencies.splice(i, 1);
+
+        if (checkWinLossConditions()) {
+          return;
+        }
         continue;
       }
 
       if (em.timeLeft <= 0) {
-        stability = Math.max(0, stability - lvl.failPenalty);
         failedCount += 1;
+        stability = Math.max(0, casualtyLimit - failedCount);
         shakeTimer = 0.28;
         if (selectedEmergencyId === em.id) selectedEmergencyId = null;
 
         for (const t of teams) {
           if (t.targetEmergencyId === em.id) {
-            t.state = "idle";
             t.targetEmergencyId = null;
-            t.targetX = null;
-            t.targetY = null;
+            t.targetX = t.homeX;
+            t.targetY = t.homeY;
+            t.waypoints = buildWaypoints(t.x, t.y, t.homeX, t.homeY);
+            t.state = "returning";
           }
         }
 
         addParticles(em.x, em.y, "#ef4444", 16);
-        addPopup(em.x, em.y - 16, `-${lvl.failPenalty}% STABILITY`, "#f87171");
+        addPopup(em.x, em.y - 16, "Lost", "#ef4444");
         AudioFX.fail();
         emergencies.splice(i, 1);
 
-        if (stability <= 0) {
-          stateManager.setState("gameover");
+        if (checkWinLossConditions()) {
           return;
         }
       }
@@ -2955,13 +2962,7 @@
 
     refreshHoveredEmergency();
 
-    if (pendingSpawns.length === 0 && emergencies.length === 0 && stability > 0) {
-      const stabilityBonus = Math.round(stability * 5);
-      levelScore += stabilityBonus;
-      totalScore += stabilityBonus;
-      AudioFX.win();
-      stateManager.setState(currentLevelIndex < LEVELS.length - 1 ? "levelcomplete" : "win");
-    }
+    checkWinLossConditions();
   }
 
   function drawPlaying() {
@@ -2992,13 +2993,10 @@
           onClick: () => stateManager.setState("playing")
         },
         {
-          id: "pauseHowto",
-          label: "HOW TO PLAY",
+          id: "pauseRestart",
+          label: "RESTART LEVEL",
           variant: "secondary",
-          onClick: () => {
-            howtoReturnState = "paused";
-            stateManager.setState("howto");
-          }
+          onClick: () => restartLevel()
         },
         {
           id: "pauseMenu",
@@ -3018,14 +3016,15 @@
   function drawLevelcomplete() {
     drawBattlefield();
     drawModalCard(
-      `SECTOR ${currentLevelIndex + 1} SECURED`,
+      `LEVEL ${currentLevelIndex + 1} REPORT`,
       LEVELS[currentLevelIndex].name,
       "#38bdf8",
       [
-        { label: "Rescued", value: `${rescuedCount}` },
-        { label: "Missed", value: `${failedCount}` },
-        { label: "Stability Bonus", value: `+${Math.round(stability * 5)}` },
-        { label: "Total Score", value: `${totalScore}` }
+        { label: "Rescues", value: `${rescuedCount}` },
+        { label: "Casualties", value: `${failedCount}` },
+        { label: "Accuracy", value: `${getAccuracyPercent()}%` },
+        { label: "Supplies Left", value: `${suppliesLeft}` },
+        { label: "Score", value: `${totalScore}` }
       ],
       [
         {
@@ -3038,7 +3037,7 @@
           id: "replayLevel",
           label: "REPLAY",
           variant: "secondary",
-          onClick: () => startLevel(currentLevelIndex, false)
+          onClick: () => restartLevel()
         }
       ]
     );
@@ -3052,8 +3051,8 @@
   function drawGameover() {
     drawBattlefield();
     drawModalCard(
-      "CITY STABILITY LOST",
-      `${LEVELS[currentLevelIndex].name} overwhelmed`,
+      "LEVEL FAILED",
+      gameOverReason || `${LEVELS[currentLevelIndex].name} overwhelmed`,
       "#f87171",
       [
         { label: "Rescued", value: `${rescuedCount}` },
