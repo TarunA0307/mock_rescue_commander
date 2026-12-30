@@ -1480,27 +1480,69 @@
     for (const em of emergencies) {
       const isHovered = em.id === hoveredEmergencyId;
       const isSelected = em.id === selectedEmergencyId;
-      const pulseR = 20 + Math.sin(em.pulse) * 4 + (em.critical ? 3 : 0);
+      const revealInfo = hasMapLight() || isSelected;
+      const sevColor = revealInfo ? getSeverityColor(em.severity) : "#64748b";
+      const pulseR = 20 + Math.sin(em.pulse) * 3.5 + (revealInfo && em.severity >= 3 ? 3 : 0);
 
-      if (isSelected) {
+      // Short spawn alert pulse ring
+      if (em.alertTimer > 0) {
+        const prog = 1 - em.alertTimer / em.alertDuration;
         ctx.save();
         ctx.beginPath();
-        ctx.arc(em.x, em.y, 26, 0, Math.PI * 2);
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 2.5;
-        ctx.setLineDash([5, 4]);
+        ctx.arc(em.x, em.y, 18 + prog * 34, 0, Math.PI * 2);
+        ctx.strokeStyle = sevColor;
+        ctx.globalAlpha = Math.max(0, 1 - prog) * 0.85;
+        ctx.lineWidth = 3.5;
         ctx.stroke();
-        ctx.setLineDash([]);
         ctx.restore();
       }
 
+      if (isSelected) {
+        ctx.save();
+        ctx.shadowColor = "#38bdf8";
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(em.x, em.y, 28, 0, Math.PI * 2);
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const workers = teams.filter(
+        (t) => t.state === "working" && t.targetEmergencyId === em.id
+      );
+      const hasCorrectTeam = workers.some((w) => w.type === em.meta.bestTeam);
+      em.stabilized = hasCorrectTeam;
+
+      // Countdown ring & seconds ring (around the emergency beacon)
+      const timeRatio = clamp(em.timeLeft / em.duration, 0, 1);
+      const ringR = 22;
       ctx.save();
       ctx.beginPath();
-      ctx.arc(em.x, em.y, pulseR, 0, Math.PI * 2);
-      ctx.strokeStyle = em.meta.color;
-      ctx.globalAlpha = 0.35;
-      ctx.lineWidth = em.critical ? 3 : 2;
+      ctx.arc(em.x, em.y, ringR, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.lineWidth = 4;
       ctx.stroke();
+
+      if (timeRatio > 0) {
+        ctx.beginPath();
+        ctx.arc(
+          em.x,
+          em.y,
+          ringR,
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * timeRatio
+        );
+        ctx.strokeStyle = hasCorrectTeam
+          ? "#4ade80"
+          : timeRatio > 0.35
+          ? sevColor
+          : "#ef4444";
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
       ctx.restore();
 
       ctx.save();
@@ -1509,32 +1551,51 @@
       ctx.fillStyle = "#0e2240";
       ctx.fill();
       ctx.lineWidth = isSelected || isHovered ? 3 : 2;
-      ctx.strokeStyle = isSelected ? "#ffffff" : em.critical ? "#ef4444" : em.meta.color;
+      ctx.strokeStyle = isSelected ? "#ffffff" : hasCorrectTeam ? "#4ade80" : sevColor;
       ctx.stroke();
 
-      ctx.fillStyle = em.meta.color;
-      ctx.font = "bold 10px Segoe UI, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(em.meta.short, em.x, em.y + 3.5);
+      // Type icon colored by severity (1 yellow, 2 orange, 3 red)
+      drawEmergencyIcon(em.type, em.x, em.y, 8, sevColor);
 
       if (isSelected) {
         ctx.fillStyle = "#ffffff";
         ctx.font = "bold 9px Segoe UI, sans-serif";
-        ctx.fillText("1:FIRE 2:MED 3:RESCUE", em.x, em.y - 29);
-      } else if (em.critical) {
+        ctx.textAlign = "center";
+        ctx.fillText("1:FIRE 2:MED 3:RESCUE", em.x, em.y - 31);
+      } else if (revealInfo && em.severity >= 3 && !hasCorrectTeam) {
         ctx.fillStyle = "#ef4444";
         ctx.font = "bold 9px Segoe UI, sans-serif";
-        ctx.fillText("CRITICAL", em.x, em.y - 23);
+        ctx.textAlign = "center";
+        ctx.fillText("CRITICAL", em.x, em.y - 29);
       }
 
-      const barW = 46;
-      const barX = em.x - barW / 2;
-      const timeRatio = clamp(em.timeLeft / em.duration, 0, 1);
-      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
-      ctx.fillRect(barX, em.y + 21, barW, 5);
-      ctx.fillStyle = timeRatio > 0.4 ? "#facc15" : "#ef4444";
-      ctx.fillRect(barX, em.y + 21, barW * timeRatio, 5);
+      // Seconds number pill below the ring (hidden in blackout until clicked)
+      if (revealInfo) {
+        const secs = Math.max(0, Math.ceil(em.timeLeft));
+        const secText = `${secs}s`;
+        ctx.font = "bold 11px Segoe UI, sans-serif";
+        const pillW = 34;
+        const pillH = 16;
+        ctx.fillStyle = "rgba(7, 19, 38, 0.92)";
+        drawRoundedRect(em.x - pillW / 2, em.y + 24, pillW, pillH, 4);
+        ctx.fill();
+        ctx.strokeStyle = hasCorrectTeam ? "#4ade80" : secs <= 5 ? "#ef4444" : sevColor;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = hasCorrectTeam ? "#4ade80" : secs <= 5 ? "#f87171" : "#f8fafc";
+        ctx.textAlign = "center";
+        ctx.fillText(secText, em.x, em.y + 36);
+      } else {
+        ctx.font = "bold 10px Segoe UI, sans-serif";
+        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+        drawRoundedRect(em.x - 16, em.y + 24, 32, 15, 4);
+        ctx.fill();
+        ctx.fillStyle = "#94a3b8";
+        ctx.textAlign = "center";
+        ctx.fillText("?s", em.x, em.y + 35);
+      }
 
+      // Rescue progress bar underneath while working or progressed
       const progRatio = clamp(em.progress / em.work, 0, 1);
       if (progRatio > 0) {
         ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
