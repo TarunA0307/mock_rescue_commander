@@ -19,23 +19,29 @@
   const PANEL_W = LAYOUT.panelWidth;
   const HUD_H = LAYOUT.topHudHeight;
 
-  // --- Minimal Web Audio Synth (no external assets) ---
+  // --- Minimal Web Audio Synth (no external files, unlocked on first click) ---
   const AudioFX = {
     ctx: null,
+    unlocked: false,
     muted: false,
-    ensure() {
-      if (!this.ctx && (window.AudioContext || window.webkitAudioContext)) {
+    unlock() {
+      if (this.unlocked) {
+        if (this.ctx && this.ctx.state === "suspended") {
+          this.ctx.resume().catch(() => {});
+        }
+        return;
+      }
+      if (window.AudioContext || window.webkitAudioContext) {
         const AC = window.AudioContext || window.webkitAudioContext;
         this.ctx = new AC();
-      }
-      if (this.ctx && this.ctx.state === "suspended") {
-        this.ctx.resume().catch(() => {});
+        if (this.ctx.state === "suspended") {
+          this.ctx.resume().catch(() => {});
+        }
+        this.unlocked = true;
       }
     },
     tone(freq, dur, type, vol, slideTo) {
-      if (this.muted) return;
-      this.ensure();
-      if (!this.ctx) return;
+      if (this.muted || !this.unlocked || !this.ctx) return;
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -59,10 +65,15 @@
     },
     spawn(critical) {
       if (critical) {
-        this.tone(660, 0.14, "sawtooth", 0.05, 880);
+        this.tone(660, 0.12, "sawtooth", 0.05, 880);
+        setTimeout(() => this.tone(880, 0.12, "sawtooth", 0.05, 1046), 110);
       } else {
         this.tone(440, 0.1, "sine", 0.05, 550);
       }
+    },
+    urgent() {
+      this.tone(920, 0.09, "square", 0.04, 780);
+      setTimeout(() => this.tone(920, 0.11, "square", 0.04, 1040), 110);
     },
     rescue() {
       this.tone(587, 0.12, "triangle", 0.08, 880);
@@ -70,6 +81,11 @@
     },
     fail() {
       this.tone(220, 0.25, "sawtooth", 0.08, 110);
+    },
+    gameOver() {
+      [311, 261, 196].forEach((f, i) => {
+        setTimeout(() => this.tone(f, 0.24, "sawtooth", 0.06), i * 150);
+      });
     },
     win() {
       [523, 659, 784, 1046].forEach((f, i) => {
@@ -79,14 +95,41 @@
   };
 
   // --- Shared Game Data ---
+  let activeLevel = null;
   let currentLevelIndex = 0;
   let levelTime = 0;
+  let timeRemaining = 75;
+  let rescueTarget = 5;
+  let casualtyLimit = 3;
+  let suppliesLeft = 12;
   let stability = 100;
   let maxStability = 100;
   let totalScore = 0;
+  let levelStartScore = 0;
   let levelScore = 0;
   let rescuedCount = 0;
   let failedCount = 0;
+  let correctDispatches = 0;
+  let totalDispatchAttempts = 0;
+  let campaignRescues = 0;
+  let campaignCorrect = 0;
+  let campaignAttempts = 0;
+  let levelStartCampaignRescues = 0;
+  let levelStartCampaignCorrect = 0;
+  let levelStartCampaignAttempts = 0;
+  let gameOverReason = "";
+
+  function getAccuracyPercent() {
+    if (totalDispatchAttempts === 0) return 100;
+    return Math.round((correctDispatches / totalDispatchAttempts) * 100);
+  }
+
+  function getOverallAccuracyPercent() {
+    const corr = campaignCorrect;
+    const att = campaignAttempts;
+    if (att === 0) return 100;
+    return Math.round((corr / att) * 100);
+  }
 
   let teams = [];
   let pendingSpawns = [];
@@ -99,6 +142,145 @@
   let shakeTimer = 0;
   let uiPulse = 0;
   let howtoReturnState = "menu";
+  let bridgeLowered = true;
+  let floodgateOpen = true;
+  let powerMode = "lights"; // "lights" | "bridge" (Blackout level: never both)
+
+  const RIVER_X = 388;
+  const RIVER_W = 40;
+  const RIVER_CENTER_X = RIVER_X + RIVER_W / 2;
+  const RIVER_TOP = 126;
+  const BRIDGE_Y = 266;
+  const BRIDGE_H = 44;
+  const BRIDGE_CENTER_Y = BRIDGE_Y + BRIDGE_H / 2;
+  const DETOUR_Y = 96;
+  const LOWER_FLOOD_Y = 344;
+  const PARK_ADJACENT_SITES = new Set([1, 2, 4, 5]); // site IDs beside/in Oakwood Park
+
+  function isRiverLevel() {
+    return Boolean(activeLevel && activeLevel.switches && activeLevel.switches.riverDivide);
+  }
+
+  function isFloodLevel() {
+    return Boolean(activeLevel && activeLevel.switches && activeLevel.switches.floodAlert);
+  }
+
+  function isBlackoutLevel() {
+    return Boolean(activeLevel && activeLevel.switches && activeLevel.switches.blackout);
+  }
+
+  function hasMapLight() {
+    return !isBlackoutLevel() || powerMode === "lights";
+  }
+
+  function togglePowerMode() {
+    if (!isBlackoutLevel() || stateManager.current !== "playing") return;
+    powerMode = powerMode === "lights" ? "bridge" : "lights";
+    if (powerMode === "lights") {
+      // Without power the bridge stays raised
+      bridgeLowered = false;
+    } else {
+      bridgeLowered = true;
+    }
+    AudioFX.click();
+    addPopup(
+      (MAP_LEFT + MAP_RIGHT) / 2,
+      BRIDGE_Y - 12,
+      powerMode === "lights"
+        ? "POWER -> LIGHTS (BRIDGE RAISED)"
+        : "POWER -> BRIDGE (LIGHTS OFF)",
+      powerMode === "lights" ? "#facc15" : "#38bdf8"
+    );
+    for (const t of teams) {
+      if (t.state === "moving" && t.targetX !== null && t.targetY !== null) {
+        t.waypoints = buildWaypoints(t.x, t.y, t.targetX, t.targetY);
+      } else if (t.state === "returning") {
+        t.waypoints = buildWaypoints(t.x, t.y, t.homeX, t.homeY);
+      }
+    }
+  }
+
+  function getVehicleSpeed(team) {
+    if (isFloodLevel() && floodgateOpen && team.y >= LOWER_FLOOD_Y) {
+      return VEHICLE_SPEED * 0.5; // open floodgate halves speed on lower roads
+    }
+    return VEHICLE_SPEED;
+  }
+
+  function toggleFloodgate() {
+    if (!isFloodLevel() || stateManager.current !== "playing") return;
+    floodgateOpen = !floodgateOpen;
+    AudioFX.click();
+    addPopup(
+      (MAP_LEFT + MAP_RIGHT) / 2,
+      floodgateOpen ? LOWER_FLOOD_Y + 24 : CITY.park.y + 40,
+      floodgateOpen ? "FLOODGATE OPEN: LOWER ROADS FLOODED" : "FLOODGATE CLOSED: PARK FLOODED",
+      floodgateOpen ? "#38bdf8" : "#f97316"
+    );
+  }
+
+  function buildWaypoints(sx, sy, ex, ey) {
+    if (!isRiverLevel()) {
+      return [{ x: ex, y: ey }];
+    }
+    const crossesWestToEast = sx < RIVER_CENTER_X && ex > RIVER_CENTER_X;
+    const crossesEastToWest = sx > RIVER_CENTER_X && ex < RIVER_CENTER_X;
+    if (!crossesWestToEast && !crossesEastToWest) {
+      return [{ x: ex, y: ey }];
+    }
+    const westX = RIVER_X - 18;
+    const eastX = RIVER_X + RIVER_W + 18;
+    if (bridgeLowered) {
+      return crossesWestToEast
+        ? [
+            { x: westX, y: BRIDGE_CENTER_Y },
+            { x: eastX, y: BRIDGE_CENTER_Y },
+            { x: ex, y: ey }
+          ]
+        : [
+            { x: eastX, y: BRIDGE_CENTER_Y },
+            { x: westX, y: BRIDGE_CENTER_Y },
+            { x: ex, y: ey }
+          ];
+    }
+    // Bridge raised -> long detour road around the northern end of the river
+    return crossesWestToEast
+      ? [
+          { x: westX - 24, y: DETOUR_Y },
+          { x: eastX + 28, y: DETOUR_Y },
+          { x: ex, y: ey }
+        ]
+      : [
+          { x: eastX + 28, y: DETOUR_Y },
+          { x: westX - 24, y: DETOUR_Y },
+          { x: ex, y: ey }
+        ];
+  }
+
+  function toggleBridge() {
+    if (!isRiverLevel() || stateManager.current !== "playing") return;
+    if (isBlackoutLevel() && powerMode !== "bridge") {
+      AudioFX.fail();
+      addPopup(RIVER_CENTER_X, BRIDGE_Y - 10, "NO BRIDGE POWER — PRESS E", "#f87171");
+      return;
+    }
+    bridgeLowered = !bridgeLowered;
+    AudioFX.click();
+    addPopup(
+      RIVER_CENTER_X,
+      BRIDGE_Y - 10,
+      bridgeLowered ? "BRIDGE LOWERED" : "BRIDGE RAISED (DETOUR)",
+      bridgeLowered ? "#4ade80" : "#facc15"
+    );
+    // Reroute any vehicles currently travelling across the river
+    for (const t of teams) {
+      if (t.state === "moving" && t.targetX !== null && t.targetY !== null) {
+        t.waypoints = buildWaypoints(t.x, t.y, t.targetX, t.targetY);
+      } else if (t.state === "returning") {
+        t.waypoints = buildWaypoints(t.x, t.y, t.homeX, t.homeY);
+      }
+    }
+  }
 
   // --- Pointer & Scaled Coordinate Conversion ---
   const pointer = {
@@ -286,6 +468,7 @@
   }
 
   function addParticles(x, y, color, count) {
+    if (particles.length > 90) return;
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 30 + Math.random() * 90;
