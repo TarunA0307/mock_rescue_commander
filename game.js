@@ -348,8 +348,21 @@
       .map((e, idx) => ({ ...e, id: idx + 1 }))
       .sort((a, b) => a.time - b.time);
 
-    const count = lvl.teams.length;
-    teams = lvl.teams.map((t, i) => {
+    const typeOrder = ["fire", "medic", "heavy"];
+    const teamSpecs = [];
+    const counts = lvl.teamCounts || { fire: 1, medic: 1, heavy: 1 };
+    for (const type of typeOrder) {
+      const n = Math.max(0, counts[type] || 0);
+      for (let i = 0; i < n; i++) {
+        teamSpecs.push({
+          type,
+          callsign: n > 1 ? `${DATA.teamTypes[type].name} ${i + 1}` : DATA.teamTypes[type].name
+        });
+      }
+    }
+
+    const count = teamSpecs.length;
+    teams = teamSpecs.map((t, i) => {
       const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
       const offset = count > 1 ? 26 : 0;
       const spec = DATA.teamTypes[t.type];
@@ -972,6 +985,44 @@
     });
   }
 
+  function drawTeamIcon(type, cx, cy, size, color) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+
+    if (type === "fire") {
+      // Stylized flame icon
+      ctx.beginPath();
+      ctx.moveTo(0, -size);
+      ctx.quadraticCurveTo(size * 0.9, -size * 0.1, size * 0.65, size * 0.6);
+      ctx.quadraticCurveTo(0, size * 1.15, -size * 0.65, size * 0.6);
+      ctx.quadraticCurveTo(-size * 0.9, -size * 0.1, 0, -size);
+      ctx.closePath();
+      ctx.fill();
+    } else if (type === "medic") {
+      // Medical cross icon
+      const thick = size * 0.56;
+      const len = size * 1.7;
+      drawRoundedRect(-thick / 2, -len / 2, thick, len, 2);
+      ctx.fill();
+      drawRoundedRect(-len / 2, -thick / 2, len, thick, 2);
+      ctx.fill();
+    } else {
+      // Rescue shield icon
+      ctx.beginPath();
+      ctx.moveTo(0, -size);
+      ctx.lineTo(size * 0.85, -size * 0.55);
+      ctx.lineTo(size * 0.72, size * 0.35);
+      ctx.quadraticCurveTo(0, size * 1.05, 0, size * 1.05);
+      ctx.quadraticCurveTo(0, size * 1.05, -size * 0.72, size * 0.35);
+      ctx.lineTo(-size * 0.85, -size * 0.55);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawCommandPanel(interactive) {
     // Reserved right-side command panel background
     ctx.fillStyle = "#071326";
@@ -993,60 +1044,117 @@
 
     ctx.fillStyle = "#64748b";
     ctx.font = "10px Segoe UI, sans-serif";
-    ctx.fillText("RESCUE TEAMS", innerX, HUD_H + 38);
+    ctx.fillText("TEAM TYPES (AVAILABLE / TOTAL)", innerX, HUD_H + 38);
 
-    // Team cards stacked vertically inside the right panel
-    let curY = HUD_H + 46;
-    teams.forEach((team) => {
-      const h = 54;
-      const isSelected = team.id === selectedTeamId;
+    // One card per team type: Fire (1), Medical (2), Rescue (3)
+    const typeList = ["fire", "medic", "heavy"];
+    const selTeam = teams.find((t) => t.id === selectedTeamId);
+    let curY = HUD_H + 48;
+
+    typeList.forEach((type) => {
+      const spec = DATA.teamTypes[type];
+      const matching = teams.filter((t) => t.type === type);
+      const total = matching.length;
+      const availableUnits = matching.filter((t) => t.state === "idle");
+      const available = availableUnits.length;
+      const isUnavailable = available === 0;
+      const isSelected = !isUnavailable && selTeam && selTeam.type === type;
+      const h = 68;
       const hovered =
         interactive &&
+        !isUnavailable &&
         pointer.inside &&
         isPointInRect(pointer.x, pointer.y, { x: innerX, y: curY, w: innerW, h });
 
-      ctx.fillStyle = isSelected ? "#16325c" : hovered ? "#13294d" : "#0e203d";
-      drawRoundedRect(innerX, curY, innerW, h, 7);
+      // Card background & border (greyed out when unavailable)
+      if (isUnavailable) {
+        ctx.fillStyle = "#0f172a";
+      } else if (isSelected) {
+        ctx.fillStyle = "#16325c";
+      } else if (hovered) {
+        ctx.fillStyle = "#13294d";
+      } else {
+        ctx.fillStyle = "#0e203d";
+      }
+      drawRoundedRect(innerX, curY, innerW, h, 8);
       ctx.fill();
+
       ctx.lineWidth = isSelected ? 2 : hovered ? 1.5 : 1;
-      ctx.strokeStyle = isSelected ? "#ffffff" : hovered ? "#7dd3fc" : "rgba(56, 189, 248, 0.25)";
+      ctx.strokeStyle = isUnavailable
+        ? "rgba(100, 116, 139, 0.35)"
+        : isSelected
+        ? "#ffffff"
+        : hovered
+        ? "#7dd3fc"
+        : "rgba(56, 189, 248, 0.28)";
       ctx.stroke();
 
-      ctx.fillStyle = team.spec.color;
-      drawRoundedRect(innerX + 8, curY + 9, 5, 36, 3);
+      // Left key badge (1 / 2 / 3)
+      ctx.fillStyle = isUnavailable ? "#334155" : spec.color;
+      drawRoundedRect(innerX + 10, curY + 18, 26, 32, 6);
       ctx.fill();
+      ctx.fillStyle = isUnavailable
+        ? "#64748b"
+        : type === "medic"
+        ? "#0f172a"
+        : "#ffffff";
+      ctx.font = "bold 14px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(spec.keyHint, innerX + 23, curY + 39);
 
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = "bold 12px Segoe UI, sans-serif";
-      ctx.fillText(`[${team.id}] ${team.callsign}`, innerX + 20, curY + 23);
+      // Type icon badge
+      const iconBg = isUnavailable ? "#1e293b" : "rgba(15, 23, 42, 0.8)";
+      ctx.fillStyle = iconBg;
+      ctx.beginPath();
+      ctx.arc(innerX + 57, curY + 34, 15, 0, Math.PI * 2);
+      ctx.fill();
+      drawTeamIcon(type, innerX + 57, curY + 34, 8, isUnavailable ? "#475569" : spec.color);
 
-      const statusLabel =
-        team.state === "idle" ? "READY" : team.state === "moving" ? "EN ROUTE" : "ON SITE";
-      const statusColor =
-        team.state === "idle" ? "#4ade80" : team.state === "moving" ? "#facc15" : "#38bdf8";
+      // Name & available/total count
+      ctx.textAlign = "left";
+      ctx.fillStyle = isUnavailable ? "#64748b" : "#f8fafc";
+      ctx.font = "bold 14px Segoe UI, sans-serif";
+      ctx.fillText(spec.name, innerX + 80, curY + 26);
 
-      ctx.fillStyle = statusColor;
-      ctx.font = "bold 10px Segoe UI, sans-serif";
-      ctx.fillText(`${team.spec.short} • ${statusLabel}`, innerX + 20, curY + 41);
+      ctx.fillStyle = isUnavailable ? "#475569" : "#4ade80";
+      ctx.font = "bold 11px Segoe UI, sans-serif";
+      ctx.fillText(`${available} / ${total} AVAILABLE`, innerX + 80, curY + 46);
 
-      if (interactive) {
+      if (isUnavailable) {
+        ctx.fillStyle = "#475569";
+        ctx.font = "bold 9px Segoe UI, sans-serif";
+        ctx.fillText("BUSY", innerX + innerW - 36, curY + 18);
+      }
+
+      if (interactive && !isUnavailable) {
         activeButtons.push({
-          id: `team-${team.id}`,
+          id: `type-card-${type}`,
           x: innerX,
           y: curY,
           w: innerW,
           h,
           onClick: () => {
-            selectedTeamId = team.id;
+            const unit = availableUnits[0];
+            if (!unit) return;
+            const em =
+              selectedEmergencyId !== null
+                ? emergencies.find((e) => e.id === selectedEmergencyId)
+                : null;
+            selectedTeamId = unit.id;
+            if (em) {
+              dispatchTeamToEmergency(unit, em);
+              selectedEmergencyId = null;
+            }
           }
         });
       }
-      curY += h + 8;
+
+      curY += h + 10;
     });
 
     // Selected emergency quick-dispatch box
     const boxY = Math.max(curY + 8, 344);
-    const boxH = 114;
+    const boxH = 122;
     ctx.fillStyle = "#0b1c36";
     drawRoundedRect(innerX, boxY, innerW, boxH, 7);
     ctx.fill();
@@ -1063,36 +1171,36 @@
     if (selEm) {
       ctx.fillStyle = selEm.meta.color;
       ctx.font = "bold 11px Segoe UI, sans-serif";
-      ctx.fillText(selEm.meta.label.toUpperCase(), innerX + 10, boxY + 20);
+      ctx.fillText(selEm.meta.label.toUpperCase(), innerX + 10, boxY + 22);
       ctx.fillStyle = "#cbd5e1";
       ctx.font = "11px Segoe UI, sans-serif";
-      ctx.fillText(selEm.siteName || `Site ${selEm.siteId}`, innerX + 10, boxY + 37);
+      ctx.fillText(selEm.siteName || `Site ${selEm.siteId}`, innerX + 10, boxY + 40);
       ctx.fillStyle = selEm.timeLeft < 8 ? "#f87171" : "#facc15";
       ctx.font = "bold 11px Segoe UI, sans-serif";
-      ctx.fillText(`Time Left: ${Math.ceil(selEm.timeLeft)}s`, innerX + 10, boxY + 54);
+      ctx.fillText(`Time Left: ${Math.ceil(selEm.timeLeft)}s`, innerX + 10, boxY + 58);
 
       const quickBtns = [
-        { key: "1", type: "fire", label: "1:FIRE" },
-        { key: "2", type: "medic", label: "2:MED" },
-        { key: "3", type: "heavy", label: "3:RES" }
+        { type: "fire", label: "1:FIRE" },
+        { type: "medic", label: "2:MED" },
+        { type: "heavy", label: "3:RES" }
       ];
       quickBtns.forEach((qb, i) => {
         const bw = 56;
         const bx = innerX + 10 + i * 62;
+        const avail = teams.filter((t) => t.type === qb.type && t.state === "idle");
         drawButton({
           id: `dispatch-${qb.type}`,
           x: bx,
-          y: boxY + 68,
+          y: boxY + 74,
           w: bw,
           h: 32,
           label: qb.label,
           variant: selEm.meta.bestTeam === qb.type ? "primary" : "secondary",
           fontSize: 10,
           radius: 5,
-          disabled: !interactive,
+          disabled: !interactive || avail.length === 0,
           onClick: () => {
-            const matching = teams.filter((t) => t.type === qb.type);
-            const chosen = matching.find((t) => t.state === "idle") || matching[0];
+            const chosen = avail[0];
             if (chosen) {
               selectedTeamId = chosen.id;
               dispatchTeamToEmergency(chosen, selEm);
@@ -1104,17 +1212,17 @@
     } else {
       ctx.fillStyle = "#7dd3fc";
       ctx.font = "bold 11px Segoe UI, sans-serif";
-      ctx.fillText("DISPATCH ORDER", innerX + 10, boxY + 22);
+      ctx.fillText("DISPATCH ORDER", innerX + 10, boxY + 24);
       ctx.fillStyle = "#94a3b8";
       ctx.font = "11px Segoe UI, sans-serif";
-      ctx.fillText("Click an emergency site", innerX + 10, boxY + 44);
-      ctx.fillText("on the map, then press:", innerX + 10, boxY + 60);
+      ctx.fillText("Click an emergency site", innerX + 10, boxY + 46);
+      ctx.fillText("on the map, then press:", innerX + 10, boxY + 62);
       ctx.fillStyle = "#e2e8f0";
       ctx.font = "bold 11px Segoe UI, sans-serif";
-      ctx.fillText("1 Fire  •  2 Med  •  3 Rescue", innerX + 10, boxY + 84);
+      ctx.fillText("1 Fire  •  2 Med  •  3 Rescue", innerX + 10, boxY + 86);
       ctx.fillStyle = "#64748b";
       ctx.font = "10px Segoe UI, sans-serif";
-      ctx.fillText("8 fixed city sites active", innerX + 10, boxY + 102);
+      ctx.fillText("8 fixed city sites active", innerX + 10, boxY + 106);
     }
 
     // Bottom shortcuts footer inside the command panel
@@ -1227,16 +1335,16 @@
     ctx.stroke();
 
     const legend = [
-      { key: "1", title: "FIRE", color: "#ff5c4d", desc: "Fires & heat" },
-      { key: "2", title: "MEDICAL", color: "#38bdf8", desc: "Medical crises" },
-      { key: "3", title: "RESCUE", color: "#fbbf24", desc: "Hazmat & collapse" }
+      { key: "1", title: "FIRE", color: "#ef4444", textColor: "#ffffff", desc: "Fires & heat" },
+      { key: "2", title: "MEDICAL", color: "#f8fafc", textColor: "#0f172a", desc: "Medical crises" },
+      { key: "3", title: "RESCUE", color: "#3b82f6", textColor: "#ffffff", desc: "Hazmat & collapse" }
     ];
     legend.forEach((item, i) => {
       const cx = 278 + i * 202;
       ctx.fillStyle = item.color;
       drawRoundedRect(cx - 58, 236, 28, 28, 6);
       ctx.fill();
-      ctx.fillStyle = "#071326";
+      ctx.fillStyle = item.textColor;
       ctx.font = "bold 15px Segoe UI, sans-serif";
       ctx.fillText(item.key, cx - 44, 255);
 

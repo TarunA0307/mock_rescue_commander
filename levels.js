@@ -58,33 +58,33 @@ window.RESCUE_DATA = {
   teamTypes: {
     fire: {
       id: "fire",
-      name: "Fire Engine",
+      name: "Fire",
       short: "FIRE",
       keyHint: "1",
-      color: "#ff5c4d",
-      glow: "rgba(255, 92, 77, 0.35)",
+      color: "#ef4444",
+      glow: "rgba(239, 68, 68, 0.35)",
       speed: 145,
       baseWork: 18,
       bonusTypes: { fire: 2.3, collapse: 1.35 }
     },
     medic: {
       id: "medic",
-      name: "Medical Unit",
+      name: "Medical",
       short: "MED",
       keyHint: "2",
-      color: "#38bdf8",
-      glow: "rgba(56, 189, 248, 0.35)",
+      color: "#f8fafc",
+      glow: "rgba(248, 250, 252, 0.32)",
       speed: 165,
       baseWork: 18,
       bonusTypes: { medical: 2.4 }
     },
     heavy: {
       id: "heavy",
-      name: "Rescue Squad",
+      name: "Rescue",
       short: "RESCUE",
       keyHint: "3",
-      color: "#fbbf24",
-      glow: "rgba(251, 191, 36, 0.35)",
+      color: "#3b82f6",
+      glow: "rgba(59, 130, 246, 0.35)",
       speed: 125,
       baseWork: 20,
       bonusTypes: { hazmat: 2.4, collapse: 2.1 }
@@ -130,11 +130,7 @@ window.RESCUE_DATA = {
       hq: { x: 98, y: 458 },
       maxStability: 100,
       failPenalty: 25,
-      teams: [
-        { type: "fire", callsign: "Fire Engine" },
-        { type: "medic", callsign: "Medical Unit" },
-        { type: "heavy", callsign: "Rescue Squad" }
-      ],
+      teamCounts: { fire: 1, medic: 1, heavy: 1 },
       emergencies: [
         { time: 1.0,  siteIndex: 0, type: "fire",     work: 85, duration: 24, critical: false },
         { time: 4.0,  siteIndex: 2, type: "medical",  work: 80, duration: 24, critical: false },
@@ -151,11 +147,7 @@ window.RESCUE_DATA = {
       hq: { x: 98, y: 458 },
       maxStability: 100,
       failPenalty: 25,
-      teams: [
-        { type: "fire", callsign: "Fire Engine" },
-        { type: "medic", callsign: "Medical Unit" },
-        { type: "heavy", callsign: "Rescue Squad" }
-      ],
+      teamCounts: { fire: 1, medic: 1, heavy: 1 },
       emergencies: [
         { time: 1.0,  siteIndex: 7, type: "hazmat",   work: 95,  duration: 25, critical: false },
         { time: 3.5,  siteIndex: 3, type: "fire",     work: 95,  duration: 25, critical: false },
@@ -174,11 +166,7 @@ window.RESCUE_DATA = {
       hq: { x: 98, y: 458 },
       maxStability: 100,
       failPenalty: 25,
-      teams: [
-        { type: "fire", callsign: "Fire Engine" },
-        { type: "medic", callsign: "Medical Unit" },
-        { type: "heavy", callsign: "Rescue Squad" }
-      ],
+      teamCounts: { fire: 1, medic: 1, heavy: 1 },
       emergencies: [
         { time: 1.0,  siteIndex: 0, type: "medical",  work: 85,  duration: 21, critical: false },
         { time: 2.5,  siteIndex: 2, type: "fire",     work: 95,  duration: 22, critical: false },
@@ -199,12 +187,7 @@ window.RESCUE_DATA = {
       hq: { x: 98, y: 458 },
       maxStability: 100,
       failPenalty: 20,
-      teams: [
-        { type: "fire", callsign: "Fire Engine 1" },
-        { type: "medic", callsign: "Medical Unit" },
-        { type: "heavy", callsign: "Rescue Squad" },
-        { type: "fire", callsign: "Fire Engine 2" }
-      ],
+      teamCounts: { fire: 1, medic: 1, heavy: 1 },
       emergencies: [
         { time: 1.0,  siteIndex: 0, type: "fire",     work: 95,  duration: 22, critical: false },
         { time: 2.0,  siteIndex: 7, type: "hazmat",   work: 105, duration: 24, critical: false },
@@ -227,12 +210,7 @@ window.RESCUE_DATA = {
       hq: { x: 98, y: 458 },
       maxStability: 100,
       failPenalty: 20,
-      teams: [
-        { type: "fire", callsign: "Fire Engine" },
-        { type: "medic", callsign: "Medical 1" },
-        { type: "heavy", callsign: "Rescue Squad" },
-        { type: "medic", callsign: "Medical 2" }
-      ],
+      teamCounts: { fire: 1, medic: 1, heavy: 1 },
       emergencies: [
         { time: 0.8,  siteIndex: 0, type: "fire",     work: 100, duration: 21, critical: false },
         { time: 1.8,  siteIndex: 2, type: "medical",  work: 90,  duration: 19, critical: false },
